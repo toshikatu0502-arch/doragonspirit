@@ -1,0 +1,2372 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DRAGON BREATH｜ドラゴンブレス（アーケード版・多重参加シューティング）</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: #09080f; color: #e8e4ff; font-family: 'Courier New', monospace;
+      overflow: hidden; user-select: none; -webkit-user-select: none;
+    }
+    #wrap { display: flex; flex-direction: column; width: 100%; height: 100%; }
+
+    /* ===== 上部：プレイヤー状況の横並びバー ===== */
+    #topbar {
+      background: #120e22; border-bottom: 2px solid #3a2f5c;
+      display: flex; align-items: center; gap: 10px;
+      padding: 5px 10px; flex-shrink: 0;
+    }
+    #game-title {
+      font-family: 'Press Start 2P', 'Courier New', monospace;
+      font-weight: bold; font-size: 13px; letter-spacing: 1px; color: #ffd23e;
+      text-shadow: 2px 2px 0 #7a2020; white-space: nowrap;
+    }
+    #player-list {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+      max-height: 76px; overflow-y: auto;
+    }
+    #player-list:empty { display: none; }
+    #player-list::-webkit-scrollbar { width: 5px; }
+    #player-list::-webkit-scrollbar-thumb { background: #4a3a7c; border-radius: 4px; }
+    .player-badge {
+      padding: 4px 9px; border-radius: 5px; flex-shrink: 0;
+      font-weight: bold; color: #0b0a14; display: flex; align-items: center; gap: 9px;
+      font-size: 12px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+    }
+    .player-badge.dead { opacity: 0.35; filter: grayscale(0.7); }
+    .player-badge .score { color: #14101f; background: rgba(255, 255, 255, 0.35); border-radius: 4px; padding: 0 5px; }
+
+    /* ===== 本体：ゲーム画面＋サイドパネル ===== */
+    #main { flex: 1; display: flex; min-height: 0; }
+    #stage-wrap {
+      flex: 1; display: flex; justify-content: center; align-items: center;
+      background:
+        radial-gradient(circle at center, #1b1726 0%, #09080f 85%),
+        repeating-linear-gradient(45deg, rgba(255,255,255,0.015) 0 4px, transparent 4px 12px);
+      overflow: hidden; position: relative;
+    }
+    canvas#gameCanvas {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      background: #0a1418;
+      box-shadow: 0 0 0 3px #282238, 0 0 40px rgba(0, 0, 0, 0.85), 0 0 60px rgba(255, 90, 30, 0.12);
+    }
+    #sidebar {
+      width: 210px; flex-shrink: 0; background: #120e22; border-left: 2px solid #3a2f5c;
+      padding: 10px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto;
+    }
+    #sidebar h2 { font-size: 13px; margin: 4px 0 2px; color: #b8a8ff; letter-spacing: 2px; }
+    #qrcode { background: #fff; padding: 6px; border-radius: 8px; align-self: center; }
+    #status { font-size: 10px; color: #8f83c8; word-break: break-all; text-align: center; }
+    .help {
+      font-size: 11px; line-height: 1.65; color: #c8c0f0;
+      background: #1a1430; border: 1px solid #3a2f5c; border-radius: 6px; padding: 7px 9px;
+    }
+    .help b { color: #ffd23e; }
+    button {
+      padding: 8px; font-family: inherit; font-weight: bold; font-size: 13px;
+      background: #2a2050; color: #e8e4ff; border: 2px solid #5a4a9c; border-radius: 6px;
+      cursor: pointer; letter-spacing: 1px;
+    }
+    button:hover { background: #3a2f70; }
+    button.primary { background: #7a2020; border-color: #d05050; }
+    button.primary:hover { background: #9a3030; }
+  </style>
+</head>
+<body>
+  <div id="wrap">
+    <div id="topbar">
+      <div id="game-title">DRAGON BREATH</div>
+      <div id="player-list"></div>
+    </div>
+    <div id="main">
+      <div id="stage-wrap">
+        <canvas id="gameCanvas"></canvas>
+      </div>
+      <div id="sidebar">
+        <h2>▼ JOIN (QR)</h2>
+        <div id="qrcode"></div>
+        <div id="status">接続中...</div>
+        <h2>▼ 操作</h2>
+        <div class="help">
+          <b>PC（P1）:</b><br>
+          移動　←→↑↓ / WASD<br>
+          shoot　SPACE / Z（連射）<br>
+          bomb　X / Shift<br>
+          start　ENTER<br>
+          sound　M　/　pause　P<br>
+          computer　C：追加 / V：除去<br><br>
+          <b>スマホ:</b> QRを読み取って<br>
+          参加（CPU仲間含めて人数上限なし）<br><br>
+          <b>アイテム:</b><br>
+          <span style="color:#40d8ff">青</span>…首が最大4本に増え連射＆火力↑<br>
+          <span style="color:#ff6030">赤炎</span>…火柱が極太化＆威力↑<br>
+          <span style="color:#e03030">赤</span>…呼吸LV↑（1→2→3→5連火柱）<br>
+          <span style="color:#4080ff">青弾</span>…ボム+1　<span style="color:#ffd23e">金</span>…+500点
+        </div>
+        <button id="btn-start" class="primary">START（ENTER）</button>
+        <button id="btn-cpu-add">＋ COMPUTER 追加</button>
+        <button id="btn-cpu-remove">－ COMPUTER 除去</button>
+        <button id="btn-sound">SOUND: ON</button>
+        <button id="btn-pause">PAUSE（P）</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    'use strict';
+
+    // =========================================================
+    //  DRAGON BREATH — アーケード縦画面『ドラゴンスピリット』級刷新版
+    //  PeerJS多重参加・CPU仲間・WebAudio 4ch BGM完全互換
+    // =========================================================
+
+    // ===== 基本定数（アーケード縦画面：縦は固定・横は画面アスペクトへ動的拡張） =====
+    let GW = 240;   // resizeCanvas でゲームエリア全域を埋める幅へ拡張（黒帯なし）
+    const GH = 320;
+    const PLAYER_SPEED = 122;
+    const PLAYER_HIT_R = 3.2;
+    const BULLET_SPEED = 290;
+    const MAX_BULLETS_PER_PLAYER = 40;
+    const START_LIVES = 3;
+    const START_BOMBS = 2;
+    const MAX_POWER = 4;
+    const MAX_BOMBS = 5;
+    const MAX_NECK_LV = 3;
+    const MAX_FLAME_LV = 3;
+    const SEG_COUNT = 7;
+    const SEG_SPACING = 5.5;
+    const WAVES_PER_STAGE = 5;
+    const SHADOW_OX = 14;
+    const SHADOW_OY = 18;
+    const FONT_ARCADE = '"Press Start 2P", "Courier New", monospace';
+
+    // 色相シフトしたリッチな多階調プレイヤーパレット（P1〜P4）
+    const PC_COLORS = [
+      {
+        name: 'BLUE', main: '#4878d8', light: '#78aaf8', dark: '#18245c',
+        pal: { o: '#080a18', d2: '#18245c', d1: '#28489c', m: '#4878d8', l1: '#78aaf8', l2: '#c0e8ff', a: '#ff5020', a2: '#ffd040', e: '#ffffff', h: '#f0e4b8' }
+      },
+      {
+        name: 'RED', main: '#e04838', light: '#ff9070', dark: '#5c141c',
+        pal: { o: '#18060a', d2: '#5c141c', d1: '#9c2428', m: '#e04838', l1: '#ff8858', l2: '#ffe0a8', a: '#40d8ff', a2: '#d0ffff', e: '#ffffff', h: '#f0e4b8' }
+      },
+      {
+        name: 'GREEN', main: '#38b858', light: '#88f098', dark: '#10442c',
+        pal: { o: '#06140c', d2: '#10442c', d1: '#1e7844', m: '#38b858', l1: '#7ce878', l2: '#d8ffc0', a: '#ff7020', a2: '#ffe040', e: '#ffffff', h: '#f0e4b8' }
+      },
+      {
+        name: 'GOLD', main: '#e8b028', light: '#fff090', dark: '#5c340c',
+        pal: { o: '#180e04', d2: '#5c340c', d1: '#9c6414', m: '#e8b028', l1: '#ffd858', l2: '#ffffd0', a: '#ff3838', a2: '#ffb060', e: '#ffffff', h: '#ffffff' }
+      },
+    ];
+
+    // ===== キャンバス設定（シャープなドット絵表示） =====
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const buf = document.createElement('canvas');
+    buf.width = GW; buf.height = GH;
+    const g = buf.getContext('2d');
+    g.imageSmoothingEnabled = false;
+
+    function resizeCanvas() {
+      const stageWrap = document.getElementById('stage-wrap');
+      const availW = Math.max(240, stageWrap.clientWidth - 16);
+      const availH = Math.max(320, stageWrap.clientHeight - 16);
+      // 黒画面もゲームエリアへ: 縦GHを固定し、横GWをステージ全域の比から導出して全面を埋める
+      GW = Math.max(240, Math.round(GH * availW / availH));
+      buf.width = GW; buf.height = GH;
+      // 横幅に追従して走査線・地形を再構築
+      buildScanlines();
+      const areaToRebuild = Math.max(0, currentAreaIdx);
+      currentAreaIdx = -1;
+      terrainFrames = [];
+      buildAreaTerrain(areaToRebuild);
+      const scale = Math.min(availW / GW, availH / GH);
+      canvas.width = Math.floor(GW * scale);
+      canvas.height = Math.floor(GH * scale);
+      canvas.style.width = canvas.width + 'px';
+      canvas.style.height = canvas.height + 'px';
+      ctx.imageSmoothingEnabled = false;
+    }
+    window.addEventListener('resize', resizeCanvas);
+
+    // ===== ユーティリティ =====
+    function makeCanvas(w, h) {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const cg = c.getContext('2d');
+      cg.imageSmoothingEnabled = false;
+      return { c, g: cg };
+    }
+
+    function makeSilhouette(src) {
+      const { c, g: cg } = makeCanvas(src.width, src.height);
+      cg.drawImage(src, 0, 0);
+      cg.globalCompositeOperation = 'source-in';
+      cg.fillStyle = '#000000';
+      cg.fillRect(0, 0, src.width, src.height);
+      return c;
+    }
+
+    function px(cg, x, y, col, w = 1, h = 1) {
+      cg.fillStyle = col;
+      cg.fillRect(Math.floor(x), Math.floor(y), w, h);
+    }
+
+    // 決定論的擬似乱数（地形生成用）
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0; a = a + 0x6D2B79F5 | 0;
+        let t = Math.imul(a ^ a >>> 15, 1 | a);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+      };
+    }
+
+    // =========================================================
+    //  高精細ピクセルアート生成（プレイヤー・敵・ボス・炎・アイテム）
+    // =========================================================
+
+    // --- プレイヤー用ブルードラゴン（4コマ羽ばたき・多階調・立体胴体・高精細頭部） ---
+    function createDragonSprites(pal) {
+      // 1) 高精細頭部 (15x15)
+      const head = (() => {
+        const { c, g: cg } = makeCanvas(15, 15);
+        // 角（外上へ伸びる鋭い骨角）
+        px(cg, 3, 0, pal.o); px(cg, 11, 0, pal.o);
+        px(cg, 3, 1, pal.h); px(cg, 11, 1, pal.h);
+        px(cg, 4, 2, pal.h); px(cg, 10, 2, pal.h);
+        px(cg, 4, 3, pal.d2); px(cg, 10, 3, pal.d2);
+        // 頭蓋の輪郭と塗り
+        const shape = [
+          [5, 2, 5, 1, pal.o],
+          [4, 3, 7, 1, pal.o],
+          [3, 4, 9, 5, pal.o],
+          [4, 9, 7, 3, pal.o],
+          [5, 12, 5, 2, pal.o],
+          [6, 14, 3, 1, pal.o],
+          // 本体ベース
+          [5, 3, 5, 1, pal.m],
+          [4, 4, 7, 5, pal.m],
+          [5, 9, 5, 3, pal.d1],
+          [6, 12, 3, 2, pal.d2],
+          // 鼻筋ハイライト
+          [6, 3, 3, 2, pal.l1],
+          [7, 4, 1, 5, pal.l2],
+          [6, 5, 3, 3, pal.l1],
+          // 頬の陰影
+          [4, 5, 1, 4, pal.d1],
+          [10, 5, 1, 4, pal.d1],
+          // 鋭い目
+          [4, 6, 2, 2, pal.o],
+          [9, 6, 2, 2, pal.o],
+          [5, 6, 1, 1, pal.e],
+          [9, 6, 1, 1, pal.e],
+          // 首元の赤い炎アクセント（ドラスピ風）
+          [3, 10, 2, 2, pal.a],
+          [10, 10, 2, 2, pal.a],
+          [4, 11, 1, 2, pal.a2],
+          [10, 11, 1, 2, pal.a2],
+          // 牙
+          [5, 9, 1, 1, pal.h],
+          [9, 9, 1, 1, pal.h],
+        ];
+        shape.forEach(([x, y, w, h, col]) => px(cg, x, y, col, w, h));
+        return c;
+      })();
+
+      // 2) 4コマ羽ばたき片翼 (24x22、左端が肩)
+      const wings = [0, 1, 2, 3].map(frame => {
+        const { c, g: cg } = makeCanvas(24, 22);
+        // 翼の開き具合と傾き
+        const lift = [-4, -1, 3, 0][frame];
+        const span = [22, 23, 19, 21][frame];
+        // 翼膜を描画（指骨に沿ってギザギザのスカラップ形状）
+        for (let x = 0; x < span; x++) {
+          const t = x / span;
+          // 前縁（上端）カーブ
+          const topY = Math.round(7 + lift * t - Math.sin(t * Math.PI) * 3.5);
+          // 後縁（下端）スカラップ（3つの膜の切れ込み）
+          const scallop = Math.abs(Math.sin(t * Math.PI * 3)) * 3.5;
+          const botY = Math.round(16 + lift * t * 0.4 + (1 - t) * 2 - scallop);
+          for (let y = topY; y <= botY; y++) {
+            if (y < 0 || y >= 22) continue;
+            if (y === topY || y === botY || x === span - 1) {
+              px(cg, x, y, pal.o);
+            } else if (y === topY + 1) {
+              // 前縁の太い翼骨（明るい）
+              px(cg, x, y, t < 0.7 ? pal.l2 : pal.l1);
+            } else if (y === topY + 2) {
+              px(cg, x, y, pal.l1);
+            } else {
+              // 翼膜のグラデーション陰影
+              const ty = (y - topY) / Math.max(1, botY - topY);
+              const col = ty < 0.45 ? pal.m : (ty < 0.78 ? pal.d1 : pal.d2);
+              px(cg, x, y, col);
+            }
+          }
+        }
+        // 放射状の指骨（3本）
+        [0.35, 0.65, 0.92].forEach(rt => {
+          const ex = Math.floor(span * rt);
+          const ey = Math.round(15 + lift * rt * 0.5);
+          const steps = 12;
+          for (let i = 1; i <= steps; i++) {
+            const bx = Math.round((ex * i) / steps);
+            const by = Math.round(8 + ((ey - 8) * i) / steps);
+            if (bx >= 0 && bx < 24 && by >= 0 && by < 22) {
+              px(cg, bx, by, i < 6 ? pal.l1 : pal.d2);
+            }
+          }
+        });
+        return c;
+      });
+
+      // 3) 胴体（胸〜背骨の鱗 14x16）
+      const body = (() => {
+        const { c, g: cg } = makeCanvas(14, 16);
+        for (let y = 0; y < 16; y++) {
+          const t = y / 15;
+          const hw = Math.round(4 + Math.sin(t * Math.PI) * 2.6);
+          for (let x = 7 - hw; x <= 6 + hw; x++) {
+            const dx = Math.abs(x - 6.5);
+            if (dx >= hw - 0.5 || y === 0 || y === 15) px(cg, x, y, pal.o);
+            else if (dx < 1.2) px(cg, x, y, y % 2 === 0 ? pal.l2 : pal.l1); // 背びれ・背骨ハイライト
+            else if (dx < 2.8) px(cg, x, y, (x + y) % 2 === 0 ? pal.m : pal.l1);
+            else px(cg, x, y, pal.d1);
+          }
+        }
+        return c;
+      })();
+
+      // 4) 首の節（鱗模様 6x6）
+      const neckSeg = (() => {
+        const { c, g: cg } = makeCanvas(6, 6);
+        px(cg, 1, 0, pal.o, 4, 6);
+        px(cg, 0, 1, pal.o, 6, 4);
+        px(cg, 1, 1, pal.d1, 4, 4);
+        px(cg, 2, 1, pal.m, 2, 4);
+        px(cg, 2, 2, pal.l2, 2, 1);
+        return c;
+      })();
+
+      // 5) 尻尾セグメント（太→細 5段階）
+      const tailSegs = [9, 7, 6, 5, 4, 3, 2].map(sz => {
+        const { c, g: cg } = makeCanvas(sz + 2, sz + 2);
+        const cx = (sz + 1) / 2;
+        for (let y = 0; y < sz + 2; y++) {
+          for (let x = 0; x < sz + 2; x++) {
+            const d = Math.hypot(x - cx, y - cx);
+            if (d <= sz / 2 + 0.8) {
+              if (d > sz / 2 - 0.3) px(cg, x, y, pal.o);
+              else if (Math.abs(x - cx) < 1.0) px(cg, x, y, pal.l1);
+              else px(cg, x, y, d < sz / 3 ? pal.m : pal.d1);
+            }
+          }
+        }
+        return c;
+      });
+
+      return {
+        head, headSh: makeSilhouette(head),
+        wings, wingsSh: wings.map(makeSilhouette),
+        body, bodySh: makeSilhouette(body),
+        neckSeg,
+        tailSegs, tailSh: tailSegs.map(makeSilhouette),
+        pal,
+      };
+    }
+
+    // --- 灼熱火柱ショット（4フレームうねりアニメーション・4段階の長さ） ---
+    function createFirePillarSprites() {
+      const lens = [14, 19, 25, 32];
+      const widths = [7, 9, 11, 13];
+      return lens.map((len, lv) => {
+        const w = widths[lv];
+        return [0, 1, 2, 3].map(frame => {
+          const { c, g: cg } = makeCanvas(w, len);
+          const cx = (w - 1) / 2;
+          for (let y = 0; y < len; y++) {
+            const ty = y / (len - 1); // 0=先端(上), 1=尾部(下)
+            // 炎の太さプロファイル（先端が丸く、尾部が鋭く細る）
+            const prof = ty < 0.25 ? Math.sin((ty / 0.25) * Math.PI * 0.5) : (1 - (ty - 0.25) / 0.75 * 0.82);
+            const wave = Math.sin(ty * 9 + frame * Math.PI * 0.5) * 0.9;
+            const halfW = Math.max(0.6, (w * 0.48) * prof);
+            for (let x = 0; x < w; x++) {
+              const dx = Math.abs(x - (cx + wave));
+              if (dx <= halfW) {
+                const nd = dx / halfW;
+                let col;
+                if (nd < 0.28 && ty > 0.08 && ty < 0.78) col = '#ffffff';      // 白熱芯
+                else if (nd < 0.55 && ty < 0.88) col = '#fff060';             // レモン黄
+                else if (nd < 0.82) col = '#ff8820';                          // 鮮橙
+                else col = '#d82810';                                         // 深赤縁
+                px(cg, x, y, col);
+              }
+            }
+          }
+          return c;
+        });
+      });
+    }
+    const FIRE_PILLARS = createFirePillarSprites();
+
+    // --- 高精細敵キャラ＆大ボス ---
+    function createEnemySprites() {
+      // 1) 魔獣バット (16x12, 4コマ)
+      const bat = [0, 1, 2, 3].map(f => {
+        const { c, g: cg } = makeCanvas(16, 12);
+        const wy = [2, 5, 7, 5][f];
+        // 翼
+        for (let side of [-1, 1]) {
+          for (let i = 1; i <= 6; i++) {
+            const x = 7 + (side > 0 ? i : -i + 1);
+            const y0 = Math.round(5 + (wy - 5) * (i / 6));
+            const h = Math.max(2, 5 - Math.floor(i / 2));
+            px(cg, x, y0 - 1, '#120818', 1, h + 2);
+            px(cg, x, y0, i < 4 ? '#8a48c8' : '#582888', 1, h);
+            px(cg, x, y0, '#c088f8', 1, 1);
+          }
+        }
+        // 胴体と赤い目
+        px(cg, 6, 3, '#120818', 4, 7);
+        px(cg, 7, 4, '#6a3898', 2, 5);
+        px(cg, 6, 5, '#ff3030', 1, 1);
+        px(cg, 9, 5, '#ff3030', 1, 1);
+        return c;
+      });
+
+      // 2) ワイバーン / ダイバー (20x16, 2色バリエーション)
+      function makeWyv(pal) {
+        return [0, 1].map(f => {
+          const { c, g: cg } = makeCanvas(20, 16);
+          const wy = f === 0 ? 3 : 7;
+          for (let side of [-1, 1]) {
+            for (let i = 1; i <= 8; i++) {
+              const x = 9 + (side > 0 ? i : -i + 1);
+              const y0 = Math.round(6 + (wy - 6) * (i / 8));
+              const h = Math.max(2, 6 - Math.floor(i / 2));
+              px(cg, x, y0 - 1, pal.o, 1, h + 2);
+              px(cg, x, y0, i < 5 ? pal.m : pal.d, 1, h);
+              px(cg, x, y0, pal.l, 1, 1);
+            }
+          }
+          // 胴体・頭（下向き）
+          px(cg, 8, 2, pal.o, 4, 13);
+          px(cg, 9, 3, pal.m, 2, 11);
+          px(cg, 9, 4, pal.l, 2, 4);
+          px(cg, 8, 11, '#ff3030', 1, 1);
+          px(cg, 11, 11, '#ff3030', 1, 1);
+          return c;
+        });
+      }
+      const wyvGreen = makeWyv({ o: '#08180c', d: '#1e5828', m: '#48a848', l: '#a8f088' });
+      const wyvRed = makeWyv({ o: '#1c0808', d: '#701c18', m: '#d04830', l: '#ffa068' });
+      const wyvSteel = makeWyv({ o: '#10141c', d: '#445468', m: '#889cb4', l: '#dce8f8' });
+
+      // 3) 魔導砲台 (18x18)
+      function makeGun(pal) {
+        const { c, g: cg } = makeCanvas(18, 18);
+        // 八角形装甲
+        px(cg, 4, 1, pal.o, 10, 16);
+        px(cg, 1, 4, pal.o, 16, 10);
+        px(cg, 5, 2, pal.d, 8, 14);
+        px(cg, 2, 5, pal.d, 14, 8);
+        px(cg, 4, 4, pal.m, 10, 10);
+        // 金属光沢
+        px(cg, 4, 3, pal.l, 6, 2);
+        px(cg, 3, 5, pal.l, 2, 5);
+        // 発光コア
+        px(cg, 6, 6, pal.o, 6, 6);
+        px(cg, 7, 7, pal.core, 4, 4);
+        px(cg, 8, 8, '#ffffff', 2, 2);
+        // 下部砲口
+        px(cg, 7, 14, pal.o, 4, 4);
+        px(cg, 8, 14, pal.l, 2, 3);
+        return c;
+      }
+      const gun = makeGun({ o: '#180808', d: '#682018', m: '#b83c2c', l: '#f09070', core: '#ff5030' });
+      const gunElite = makeGun({ o: '#14081c', d: '#482468', m: '#8848c0', l: '#d8a8ff', core: '#ff40d0' });
+
+      // 4) 大ボス「DEATH DRAGON」パーツ（翼幅116px超の巨大紫竜）
+      const bossPal = { o: '#100618', d2: '#2c1448', d1: '#502880', m: '#7c44b8', l1: '#b078e8', l2: '#e4c8ff', a: '#ff3020', h: '#f0e0b0' };
+      const bossWings = [0, 1, 2, 3].map(f => {
+        const { c, g: cg } = makeCanvas(56, 46);
+        const lift = [-7, -2, 6, 0][f];
+        const span = [54, 55, 46, 51][f];
+        for (let x = 0; x < span; x++) {
+          const t = x / span;
+          const topY = Math.round(14 + lift * t - Math.sin(t * Math.PI) * 7);
+          const scallop = Math.abs(Math.sin(t * Math.PI * 3.5)) * 7;
+          const botY = Math.round(35 + lift * t * 0.4 + (1 - t) * 4 - scallop);
+          for (let y = topY; y <= botY; y++) {
+            if (y < 0 || y >= 46) continue;
+            if (y <= topY + 1 || y >= botY - 1 || x >= span - 2) px(cg, x, y, bossPal.o);
+            else if (y <= topY + 3) px(cg, x, y, t < 0.7 ? bossPal.l2 : bossPal.l1);
+            else {
+              const ty = (y - topY) / Math.max(1, botY - topY);
+              px(cg, x, y, ty < 0.4 ? bossPal.m : (ty < 0.75 ? bossPal.d1 : bossPal.d2));
+            }
+          }
+        }
+        // 指骨
+        [0.3, 0.58, 0.85].forEach(rt => {
+          const ex = Math.floor(span * rt);
+          const ey = Math.round(33 + lift * rt * 0.5);
+          for (let i = 1; i <= 20; i++) {
+            const bx = Math.round((ex * i) / 20);
+            const by = Math.round(16 + ((ey - 16) * i) / 20);
+            if (bx >= 0 && bx < 56 && by >= 0 && by < 46) px(cg, bx, by, i < 10 ? bossPal.l1 : bossPal.d2, 2, 1);
+          }
+        });
+        return c;
+      });
+      const bossHead = (() => {
+        const { c, g: cg } = makeCanvas(32, 34);
+        // 巨大な角
+        for (let i = 0; i < 9; i++) {
+          px(cg, 4 + Math.floor(i * 0.4), i, bossPal.o, 3, 2);
+          px(cg, 5 + Math.floor(i * 0.4), i + 1, bossPal.h, 1, 1);
+          px(cg, 25 - Math.floor(i * 0.4), i, bossPal.o, 3, 2);
+          px(cg, 26 - Math.floor(i * 0.4), i + 1, bossPal.h, 1, 1);
+        }
+        // 頭本体
+        for (let y = 6; y < 32; y++) {
+          const t = (y - 6) / 25;
+          const hw = Math.round(11 * (1 - t * 0.45) + Math.sin(t * Math.PI) * 3);
+          for (let x = 16 - hw; x <= 15 + hw; x++) {
+            const dx = Math.abs(x - 15.5);
+            if (dx >= hw - 1 || y === 6 || y === 31) px(cg, x, y, bossPal.o);
+            else if (dx < 2.2) px(cg, x, y, y % 3 === 0 ? bossPal.l2 : bossPal.l1);
+            else if (dx < 6) px(cg, x, y, (x + y) % 2 === 0 ? bossPal.m : bossPal.d1);
+            else px(cg, x, y, bossPal.d2);
+          }
+        }
+        // 凶悪な赤い目
+        px(cg, 8, 15, bossPal.o, 4, 3); px(cg, 20, 15, bossPal.o, 4, 3);
+        px(cg, 9, 16, '#ff2020', 2, 2); px(cg, 21, 16, '#ff2020', 2, 2);
+        px(cg, 10, 16, '#ffff80', 1, 1); px(cg, 21, 16, '#ffff80', 1, 1);
+        // 咆哮する口と牙
+        px(cg, 11, 24, '#380410', 10, 5);
+        px(cg, 12, 25, '#ff4020', 8, 2);
+        px(cg, 12, 24, bossPal.h, 1, 2); px(cg, 19, 24, bossPal.h, 1, 2);
+        px(cg, 14, 24, bossPal.h, 1, 1); px(cg, 17, 24, bossPal.h, 1, 1);
+        return c;
+      })();
+
+      return {
+        bat, batSh: bat.map(makeSilhouette),
+        wyvGreen, wyvGreenSh: wyvGreen.map(makeSilhouette),
+        wyvRed, wyvRedSh: wyvRed.map(makeSilhouette),
+        wyvSteel, wyvSteelSh: wyvSteel.map(makeSilhouette),
+        gun, gunSh: makeSilhouette(gun),
+        gunElite, gunEliteSh: makeSilhouette(gunElite),
+        bossWings, bossWingsSh: bossWings.map(makeSilhouette),
+        bossHead, bossHeadSh: makeSilhouette(bossHead),
+      };
+    }
+    const ENEMY_SPR = createEnemySprites();
+
+    // --- 敵弾・アイテムスプライト ---
+    function makeOrb(size, cOut, cMid, cLight, cCore) {
+      const { c, g: cg } = makeCanvas(size, size);
+      const r = size / 2;
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const d = Math.hypot(x - r + 0.5, y - r + 0.5);
+          if (d <= r) {
+            if (d > r - 1.1) px(cg, x, y, cOut);
+            else if (Math.hypot(x - r * 0.72, y - r * 0.72) < r * 0.35) px(cg, x, y, cCore);
+            else if (d < r * 0.65) px(cg, x, y, cLight);
+            else px(cg, x, y, cMid);
+          }
+        }
+      }
+      return c;
+    }
+    const EB_SPR = makeOrb(6, '#480840', '#c020a0', '#ff60e0', '#ffffff');
+    const EB_SPR_BIG = makeOrb(8, '#581008', '#d83818', '#ff9030', '#ffffc0');
+
+    const ITEM_SPR = {
+      power: makeOrb(12, '#380808', '#c82020', '#ff6850', '#ffe0c0'),
+      bomb: makeOrb(12, '#081840', '#2058c8', '#68a8ff', '#e0f4ff'),
+      gem: makeOrb(12, '#402804', '#d89818', '#ffe050', '#ffffff'),
+      neck: makeOrb(12, '#042838', '#1898c0', '#60e8ff', '#e8ffff'),
+      flame: (() => {
+        const { c, g: cg } = makeCanvas(12, 14);
+        for (let y = 0; y < 14; y++) {
+          const t = y / 13;
+          const hw = Math.sin(t * Math.PI) * 5.2;
+          for (let x = 0; x < 12; x++) {
+            const dx = Math.abs(x - 5.5);
+            if (dx <= hw) {
+              px(cg, x, y, dx < hw * 0.32 ? '#ffffff' : (dx < hw * 0.65 ? '#ffe040' : (dx < hw * 0.88 ? '#ff6018' : '#701008')));
+            }
+          }
+        }
+        return c;
+      })(),
+      life: (() => {
+        const { c, g: cg } = makeCanvas(12, 11);
+        const rows = [
+          '..oo....oo..',
+          '.opoo..oopo.',
+          'opllpooppppo',
+          'oplppppppppo',
+          'oppppppppppo',
+          '.oppppppppo.',
+          '..oppppppo..',
+          '...oppppo...',
+          '....oppo....',
+          '.....oo.....',
+        ];
+        const pal = { o: '#400820', p: '#f04090', l: '#ffb0d8' };
+        rows.forEach((r, y) => [...r].forEach((ch, x) => { if (pal[ch]) px(cg, x, y, pal[ch]); }));
+        return c;
+      })(),
+    };
+
+    // =========================================================
+    //  プロシージャル地形マップ＆カラーサイクリング（4エリア×6フレーム）
+    // =========================================================
+    const MAP_H = 640; // 240x640 シームレスループ
+    const TERRAIN_FRAMES = 6;
+    let terrainScroll = 0;
+    let currentAreaIdx = -1;
+    let terrainFrames = [];
+    let areaVolcanoes = []; // 噴火演出用の火口座標
+
+    function buildAreaTerrain(areaIdx) {
+      if (currentAreaIdx === areaIdx && terrainFrames.length) return;
+      currentAreaIdx = areaIdx;
+      terrainFrames = [];
+      areaVolcanoes = [];
+
+      const rng = mulberry32(1000 + areaIdx * 777);
+      // 1) 地形の高さ・種別・模様をピクセルバッファに生成
+      // type: 0=地面, 1=溶岩/水/毒沼/マグマ, 2=縁取り黒岩, 3=火山/岩山/遺跡
+      const typeMap = new Uint8Array(GW * MAP_H);
+      const valMap = new Uint8Array(GW * MAP_H); // パレットアニメ位相 or 陰影値
+
+      // ベース地面のディザリングノイズ＋小岩
+      for (let y = 0; y < MAP_H; y++) {
+        for (let x = 0; x < GW; x++) {
+          const i = y * GW + x;
+          const n = Math.sin(x * 0.17 + y * 0.13) + Math.cos(x * 0.29 - y * 0.21) + (rng() - 0.5) * 1.4;
+          valMap[i] = Math.max(0, Math.min(4, Math.floor((n + 2.4) * 1.05)));
+        }
+      }
+
+      if (areaIdx === 0) {
+        // ===== AREA 1: 火山と溶岩の渓谷（ドラスピ風） =====
+        // 小さな岩塊（左上光源で影を落とす）
+        for (let k = 0; k < 42; k++) {
+          const rx = Math.floor(rng() * GW), ry = Math.floor(rng() * MAP_H);
+          const rw = 5 + Math.floor(rng() * 8), rh = 4 + Math.floor(rng() * 6);
+          for (let dy = -rh; dy <= rh; dy++) {
+            for (let dx = -rw; dx <= rw; dx++) {
+              const d = (dx * dx) / (rw * rw) + (dy * dy) / (rh * rh);
+              if (d <= 1) {
+                const xx = (rx + dx + GW) % GW, yy = (ry + dy + MAP_H) % MAP_H;
+                typeMap[yy * GW + xx] = 3;
+                valMap[yy * GW + xx] = (dx + dy * 0.7 > 1) ? 0 : (d < 0.45 ? 2 : 1);
+              }
+            }
+          }
+        }
+
+        // うねる太い溶岩の川（シームレスに上下接続）
+        for (let y = 0; y < MAP_H; y++) {
+          const t = (y / MAP_H) * Math.PI * 2;
+          const cx = GW * 0.5 + Math.sin(t) * 68 + Math.sin(t * 2 + 1.2) * 24;
+          const halfW = 14 + Math.sin(t * 3) * 4;
+          for (let dx = -Math.ceil(halfW + 4); dx <= Math.ceil(halfW + 4); dx++) {
+            const x = Math.floor(cx + dx);
+            if (x < 0 || x >= GW) continue;
+            const ad = Math.abs(dx);
+            const idx = y * GW + x;
+            if (ad <= halfW) {
+              typeMap[idx] = 1;
+              const swirl = Math.floor((Math.sin(x * 0.25 + y * 0.15) + Math.cos(x * 0.18 - y * 0.22) + 2) * 2.5);
+              valMap[idx] = (swirl + Math.floor(ad * 0.35)) % 6;
+            } else if (ad <= halfW + 2.8) {
+              if (typeMap[idx] !== 1) typeMap[idx] = 2; // 黒い冷却岩の縁取り
+            }
+          }
+        }
+
+        // 立体的な大型火山×4基（火口＋流れ落ちる細い溶岩流）
+        const vCoords = [
+          { x: Math.round(GW * 0.22), y: 120, r: 34 },
+          { x: Math.round(GW * 0.78), y: 270, r: 38 },
+          { x: Math.round(GW * 0.27), y: 440, r: 36 },
+          { x: Math.round(GW * 0.74), y: 560, r: 32 },
+        ];
+        vCoords.forEach(v => {
+          areaVolcanoes.push({ x: v.x, y: v.y });
+          // 火山本体（左斜面が岩稜線、右斜面が真っ黒な影）
+          for (let dy = -v.r; dy <= v.r; dy++) {
+            for (let dx = -v.r; dx <= v.r; dx++) {
+              const ang = Math.atan2(dy, dx);
+              const ridge = 1 + Math.sin(ang * 7) * 0.14;
+              const d = Math.hypot(dx, dy) / (v.r * ridge);
+              if (d <= 1) {
+                const xx = Math.floor(v.x + dx), yy = (Math.floor(v.y + dy) + MAP_H) % MAP_H;
+                if (xx < 0 || xx >= GW) continue;
+                const idx = yy * GW + xx;
+                if (d < 0.22) {
+                  // 発光する火口
+                  typeMap[idx] = 1;
+                  valMap[idx] = Math.floor(d * 20) % 6;
+                } else {
+                  typeMap[idx] = 3;
+                  // 左上光源：右側・下側は真っ黒な影、左上は岩稜線
+                  const lit = (-dx * 0.7 - dy * 0.5) / v.r;
+                  const rib = Math.sin(ang * 9) > 0.2 ? 1 : 0;
+                  valMap[idx] = lit < -0.05 ? 0 : (lit + rib * 0.35 > 0.4 ? 2 : 1);
+                }
+              }
+            }
+          }
+          // 火口から下へ流れ落ちる細い溶岩流
+          let lx = v.x;
+          for (let s = 4; s < 110; s++) {
+            lx += Math.sin(s * 0.14 + v.x) * 0.65;
+            const yy = (Math.floor(v.y + s) + MAP_H) % MAP_H;
+            const lw = s < 35 ? 3 : (s < 80 ? 2 : 1);
+            for (let dx = -lw - 1; dx <= lw + 1; dx++) {
+              const xx = Math.floor(lx + dx);
+              if (xx < 0 || xx >= GW) continue;
+              const idx = yy * GW + xx;
+              if (Math.abs(dx) <= lw) {
+                typeMap[idx] = 1;
+                valMap[idx] = (s + Math.abs(dx)) % 6;
+              } else if (typeMap[idx] !== 1) {
+                typeMap[idx] = 2;
+              }
+            }
+          }
+        });
+      } else if (areaIdx === 1) {
+        // ===== AREA 2: 古代海と浮遊神殿 =====
+        for (let y = 0; y < MAP_H; y++) {
+          for (let x = 0; x < GW; x++) {
+            const idx = y * GW + x;
+            typeMap[idx] = 1; // 全面が煌めく海
+            valMap[idx] = Math.floor((Math.sin(x * 0.14 + y * 0.18) + Math.cos(y * 0.25) + 2) * 1.5) % 6;
+          }
+        }
+        // 立体的な島と白い古代神殿の柱
+        for (let k = 0; k < 6; k++) {
+          const ix = Math.round(GW * 0.17) + (k % 2) * Math.round(GW * 0.62) + Math.floor((rng() - 0.5) * 40);
+          const iy = 60 + k * 102;
+          const ir = 26 + Math.floor(rng() * 14);
+          for (let dy = -ir; dy <= ir; dy++) {
+            for (let dx = -ir; dx <= ir; dx++) {
+              const d = Math.hypot(dx, dy) / (ir * (1 + Math.sin(Math.atan2(dy, dx) * 5) * 0.12));
+              if (d <= 1) {
+                const xx = Math.floor(ix + dx), yy = (Math.floor(iy + dy) + MAP_H) % MAP_H;
+                if (xx < 0 || xx >= GW) continue;
+                const idx = yy * GW + xx;
+                if (d > 0.88) typeMap[idx] = 2; // 海岸線
+                else {
+                  typeMap[idx] = 3;
+                  valMap[idx] = (dx + dy > 8) ? 0 : (d < 0.55 ? 2 : 1);
+                }
+              }
+            }
+          }
+          // 神殿の白い柱・床
+          for (let dy = -8; dy <= 8; dy++) {
+            for (let dx = -10; dx <= 10; dx++) {
+              const xx = Math.floor(ix + dx), yy = (Math.floor(iy + dy) + MAP_H) % MAP_H;
+              if (xx >= 0 && xx < GW) {
+                typeMap[yy * GW + xx] = 3;
+                valMap[yy * GW + xx] = (Math.abs(dx) === 9 || Math.abs(dy) === 7) ? 3 : 4;
+              }
+            }
+          }
+        }
+      } else if (areaIdx === 2) {
+        // ===== AREA 3: 暗黒の原生林と毒沼 =====
+        for (let y = 0; y < MAP_H; y++) {
+          const t = (y / MAP_H) * Math.PI * 2;
+          const cx = GW * 0.5 + Math.cos(t) * 60 + Math.sin(t * 3) * 20;
+          const halfW = 16 + Math.cos(t * 2) * 5;
+          for (let dx = -Math.ceil(halfW + 3); dx <= Math.ceil(halfW + 3); dx++) {
+            const x = Math.floor(cx + dx);
+            if (x < 0 || x >= GW) continue;
+            const idx = y * GW + x;
+            if (Math.abs(dx) <= halfW) {
+              typeMap[idx] = 1;
+              valMap[idx] = Math.floor((Math.sin(x * 0.22 + y * 0.12) + 1) * 3) % 6;
+            } else typeMap[idx] = 2;
+          }
+        }
+        // 立体的な巨木キャノピー
+        for (let k = 0; k < 28; k++) {
+          const tx = Math.floor(rng() * GW), ty = Math.floor(rng() * MAP_H), tr = 10 + Math.floor(rng() * 12);
+          for (let dy = -tr; dy <= tr; dy++) {
+            for (let dx = -tr; dx <= tr; dx++) {
+              const d = Math.hypot(dx, dy) / tr;
+              if (d <= 1) {
+                const xx = (tx + dx + GW) % GW, yy = (ty + dy + MAP_H) % MAP_H;
+                if (typeMap[yy * GW + xx] === 1) continue;
+                typeMap[yy * GW + xx] = 3;
+                valMap[yy * GW + xx] = (dx + dy > 2) ? 0 : (d < 0.5 ? 2 : 1);
+              }
+            }
+          }
+        }
+      } else {
+        // ===== AREA 4: 紅蓮の魔城 =====
+        // 石畳と城壁レリーフ＋床の亀裂マグマ
+        for (let y = 0; y < MAP_H; y++) {
+          for (let x = 0; x < GW; x++) {
+            const idx = y * GW + x;
+            const bx = x % 24, by = y % 24;
+            if (bx === 0 || by === 0) { typeMap[idx] = 2; }
+            else if (bx === 1 || by === 1) { typeMap[idx] = 3; valMap[idx] = 2; }
+            else if (bx === 23 || by === 23) { typeMap[idx] = 3; valMap[idx] = 0; }
+            // 左右の城壁と中央のマグマ亀裂
+            if (x < 26 || x >= GW - 26) {
+              typeMap[idx] = 3;
+              valMap[idx] = (x % 8 === 0 || y % 16 === 0) ? 0 : 1;
+            } else if (Math.abs(x - (GW / 2 + Math.sin(y * 0.04) * 32)) < 7) {
+              typeMap[idx] = 1;
+              valMap[idx] = Math.floor((x + y * 0.5) / 2) % 6;
+            }
+          }
+        }
+      }
+
+      // 2) エリアごとのカラーパレット定義
+      const PALETTES = [
+        // AREA 1: 火山（暗い青緑岩盤＋灼熱溶岩）
+        {
+          ground: ['#0a1416', '#122226', '#1c3238', '#243e44', '#0e1a1e'],
+          fluid: ['#7a1008', '#c8280c', '#f06010', '#ffa818', '#ffe848', '#ff7014'],
+          edge: '#05080a',
+          rock: ['#060a0c', '#182c30', '#2c4a50', '#d0e0e8', '#8098a8'],
+        },
+        // AREA 2: 古代海（深藍＋白神殿）
+        {
+          ground: ['#081838', '#0c224c', '#123064', '#183e7c', '#0a1c40'],
+          fluid: ['#081838', '#0e2858', '#143878', '#1e4e98', '#2a64b4', '#143878'],
+          edge: '#061024',
+          rock: ['#0c2018', '#1e482c', '#387444', '#e8eef8', '#98a8c0'],
+        },
+        // AREA 3: 原生林と毒沼（深苔緑＋エメラルド沼）
+        {
+          ground: ['#08140c', '#102416', '#183420', '#22442c', '#0c1c10'],
+          fluid: ['#0a3c24', '#146438', '#209850', '#40d070', '#88ff98', '#28a858'],
+          edge: '#040c06',
+          rock: ['#060e08', '#14321c', '#265430', '#407848', '#1c4024'],
+        },
+        // AREA 4: 紅蓮の魔城（暗紫石畳＋マグマ）
+        {
+          ground: ['#140c1e', '#1e142c', '#2a1c3c', '#36244c', '#181024'],
+          fluid: ['#680818', '#b81820', '#e84818', '#ff9020', '#ffe050', '#d03018'],
+          edge: '#08040c',
+          rock: ['#0c0814', '#2c1e3e', '#4c3868', '#785c98', '#201430'],
+        },
+      ];
+      const pal = PALETTES[areaIdx % PALETTES.length];
+
+      // 3) 6フレーム分のパレットアニメーション済み地形を事前描画
+      for (let f = 0; f < TERRAIN_FRAMES; f++) {
+        const { c, g: cg } = makeCanvas(GW, MAP_H);
+        const img = cg.createImageData(GW, MAP_H);
+        const d = img.data;
+        const hexToRgb = (hex) => [
+          parseInt(hex.slice(1, 3), 16),
+          parseInt(hex.slice(3, 5), 16),
+          parseInt(hex.slice(5, 7), 16),
+        ];
+        const gRgb = pal.ground.map(hexToRgb);
+        const fRgb = pal.fluid.map(hexToRgb);
+        const eRgb = hexToRgb(pal.edge);
+        const rRgb = pal.rock.map(hexToRgb);
+
+        for (let i = 0; i < GW * MAP_H; i++) {
+          const tp = typeMap[i];
+          const v = valMap[i];
+          let rgb;
+          if (tp === 0) rgb = gRgb[v % gRgb.length];
+          else if (tp === 1) rgb = fRgb[(v + f) % fRgb.length]; // カラーサイクリング！
+          else if (tp === 2) rgb = eRgb;
+          else rgb = rRgb[v % rRgb.length];
+          const p = i * 4;
+          d[p] = rgb[0]; d[p + 1] = rgb[1]; d[p + 2] = rgb[2]; d[p + 3] = 255;
+        }
+        cg.putImageData(img, 0, 0);
+        terrainFrames.push(c);
+      }
+    }
+
+    // 控えめなCRT走査線オーバーレイ（GW変化時に再構築）
+    let scanCanvas = null;
+    function buildScanlines() {
+      const { c, g: cg } = makeCanvas(GW, GH);
+      cg.fillStyle = 'rgba(0,0,0,0.07)';
+      for (let y = 1; y < GH; y += 2) cg.fillRect(0, y, GW, 1);
+      scanCanvas = c;
+    }
+
+    // =========================================================
+    //  サウンド（WebAudio 4ch BGM & SFX — 既存完全互換）
+    // =========================================================
+    let audioCtx = null;
+    let soundOn = true;
+
+    let echoIn = null;
+
+    function initAudio() {
+      if (!audioCtx) {
+        try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { /* noop */ }
+      }
+      // SPC風エコーバス（フィードバックディレイ+低域ダンパー）を一度だけ構築
+      if (audioCtx && !echoIn) {
+        try {
+          echoIn = audioCtx.createGain();
+          const dl = audioCtx.createDelay(0.6); dl.delayTime.value = 0.21;
+          const fb = audioCtx.createGain(); fb.gain.value = 0.32;
+          const damp = audioCtx.createBiquadFilter(); damp.type = 'lowpass'; damp.frequency.value = 2600;
+          echoIn.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(damp); damp.connect(audioCtx.destination);
+        } catch (e) { echoIn = null; }
+      }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    }
+
+    // SFCパルスChのデューティ比波形（12.5%/25%/75%）をFourier級数で生成
+    const pulseWaveCache = {};
+    function pulseWave(duty) {
+      const key = String(duty);
+      if (pulseWaveCache[key]) return pulseWaveCache[key];
+      const n = 24, im = new Float32Array(n);
+      for (let k = 1; k < n; k++) im[k] = (2 / (k * Math.PI)) * Math.sin(Math.PI * k * duty);
+      const w = audioCtx.createPeriodicWave(new Float32Array(n), im);
+      pulseWaveCache[key] = w;
+      return w;
+    }
+
+    function tone(freq, dur, type, vol, slideTo, when, echo, vib) {
+      if (!soundOn || !audioCtx) return;
+      try {
+        const t0 = when || audioCtx.currentTime;
+        const o = audioCtx.createOscillator();
+        const gn = audioCtx.createGain();
+        if (type === 'p12') o.setPeriodicWave(pulseWave(0.125));
+        else if (type === 'p25') o.setPeriodicWave(pulseWave(0.25));
+        else if (type === 'p75') o.setPeriodicWave(pulseWave(0.75));
+        else o.type = type || 'square';
+        o.frequency.setValueAtTime(freq, t0);
+        if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t0 + dur);
+        gn.gain.setValueAtTime(vol || 0.12, t0);
+        gn.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        o.connect(gn); gn.connect(audioCtx.destination);
+        if (echo && echoIn) { const sd = audioCtx.createGain(); sd.gain.value = echo; gn.connect(sd); sd.connect(echoIn); }
+        if (vib) {
+          const lfo = audioCtx.createOscillator(); lfo.frequency.value = 5.8;
+          const lg = audioCtx.createGain(); lg.gain.value = freq * vib;
+          lfo.connect(lg); lg.connect(o.frequency);
+          lfo.start(t0); lfo.stop(t0 + dur + 0.02);
+        }
+        o.start(t0); o.stop(t0 + dur + 0.02);
+      } catch (e) { /* noop */ }
+    }
+
+    function noiseBurst(dur, vol, when, hp) {
+      if (!soundOn || !audioCtx) return;
+      try {
+        const t0 = when || audioCtx.currentTime;
+        const len = Math.floor(audioCtx.sampleRate * dur);
+        const buffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+        const src = audioCtx.createBufferSource();
+        src.buffer = buffer;
+        const gn = audioCtx.createGain();
+        gn.gain.setValueAtTime(vol || 0.15, t0);
+        gn.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        if (hp) {
+          const f = audioCtx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = hp;
+          gn.connect(f); f.connect(audioCtx.destination);
+        } else gn.connect(audioCtx.destination);
+        src.start(t0);
+      } catch (e) { /* noop */ }
+    }
+
+    const SFX = {
+      shoot() { tone(880, 0.07, 'square', 0.05, 440); },
+      hit() { noiseBurst(0.06, 0.08); },
+      boom() { noiseBurst(0.3, 0.2); tone(160, 0.3, 'sawtooth', 0.12, 40); },
+      bigBoom() { noiseBurst(0.6, 0.3); tone(110, 0.6, 'sawtooth', 0.16, 30); },
+      pickup() { tone(660, 0.08, 'square', 0.1); setTimeout(() => tone(990, 0.1, 'square', 0.1), 70); },
+      power() { tone(520, 0.07, 'square', 0.1); setTimeout(() => tone(780, 0.09, 'square', 0.1), 60); setTimeout(() => tone(1040, 0.12, 'square', 0.1), 130); },
+      bomb() { noiseBurst(0.5, 0.25); tone(220, 0.5, 'sawtooth', 0.15, 55); },
+      damage() { tone(300, 0.25, 'sawtooth', 0.14, 80); noiseBurst(0.2, 0.15); },
+      warn() { tone(440, 0.35, 'square', 0.1, 880); },
+      eshoot() { tone(210, 0.05, 'square', 0.022, 120); },
+      phaseUp() { tone(220, 0.4, 'sawtooth', 0.12, 660); noiseBurst(0.25, 0.12); },
+      oneUp() { [660, 880, 1100, 1320].forEach((f, i) => setTimeout(() => tone(f, 0.12, 'square', 0.1), i * 90)); },
+      stageClear() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.15, 'square', 0.1), i * 110)); },
+      gameOver() { [392, 330, 262, 196].forEach((f, i) => setTimeout(() => tone(f, 0.3, 'triangle', 0.12), i * 220)); },
+    };
+
+    // --- 作曲ヘルパー（SFC実機の書き方を参考） ---
+    const mf = m => 440 * Math.pow(2, (m - 69) / 12);   // MIDI番号→周波数
+
+    // SFC風16分音符アルペジオ: 2オクターブのコードトーンを上下して位相をずらす
+    function arpFromChord(chord) {
+      const notes = [];
+      for (let o = 0; o < 2; o++) chord.forEach(m => notes.push(m + 12 * o));
+      const seq = notes.concat(notes.slice(1, -1).reverse());
+      const pat = [];
+      for (let i = 0; i < 16; i++) pat.push(seq[i % seq.length]);
+      return pat;
+    }
+
+    // 駆動ベース: 8分音符のオクターブ反復+4小節ごとの16分フィルイン
+    function bassLine(root, fill) {
+      const p = [];
+      for (let i = 0; i < 8; i++) {
+        const m = i === 3 ? root + 7 : (i === 6 ? root + 12 : root);
+        p.push(m, 0);
+      }
+      if (fill) { p[12] = root; p[13] = root + 7; p[14] = root + 12; p[15] = root + 19; }
+      return p;
+    }
+
+    // ボス用ダークベース: 8分音符の三全音(Tristan)浮上+フィル
+    function bassLineDark(root, fill) {
+      const p = [];
+      for (let i = 0; i < 8; i++) {
+        const m = i >= 6 ? root + 6 : root;
+        p.push(m, 0);
+      }
+      if (fill) { p[12] = root; p[13] = root + 12; p[14] = root + 6; p[15] = root + 18; }
+      return p;
+    }
+
+    // 小節ごとの配列 → 平坦な128ステップ配列へ展開
+    function buildTheme(step, prog, leadBars, bassFn, drums) {
+      const bass = [], lead = [], arp = [];
+      prog.forEach((bar, bi) => {
+        bassFn(bar.root, bi % 4 === 3).forEach(m => bass.push(mf(m)));
+        (leadBars[bi] || []).forEach(m => lead.push(m ? mf(m) : 0));
+        arpFromChord(bar.chord).forEach(m => arp.push(mf(m)));
+      });
+      return { step, bass, lead, arp, kick: drums.kick, snare: drums.snare, hat: drums.hat };
+    }
+
+    const THEMES = {
+      // STAGE: A短調の冒険メロディ（A/Bセクション×8小節、Am-Am-F-G / Am-G-F-E7）
+      stage: buildTheme(0.112,
+        [
+          { root: 33, chord: [57, 60, 64] }, { root: 33, chord: [57, 60, 64] },
+          { root: 29, chord: [53, 57, 60] }, { root: 31, chord: [55, 59, 62] },
+          { root: 33, chord: [57, 60, 64] }, { root: 31, chord: [55, 59, 62] },
+          { root: 29, chord: [53, 57, 60] }, { root: 28, chord: [52, 56, 59] },
+        ],
+        [
+          [76, 0, 76, 0, 79, 0, 76, 0, 72, 0, 74, 0, 76, 0, 0, 0],
+          [74, 0, 72, 0, 69, 0, 72, 0, 74, 0, 76, 0, 72, 0, 71, 0],
+          [77, 0, 76, 0, 72, 0, 69, 0, 72, 0, 77, 0, 81, 0, 79, 0],
+          [74, 0, 71, 0, 67, 0, 71, 0, 74, 0, 76, 0, 78, 0, 80, 0],
+          [81, 0, 79, 0, 76, 0, 72, 0, 76, 0, 79, 0, 84, 0, 81, 0],
+          [83, 0, 81, 0, 79, 0, 74, 0, 78, 0, 81, 0, 83, 0, 0, 0],
+          [84, 0, 81, 0, 77, 0, 0, 77, 0, 81, 0, 84, 0, 0, 81, 0],
+          [80, 0, 76, 0, 80, 0, 83, 0, 80, 0, 76, 0, 71, 0, 0, 0],
+        ],
+        bassLine,
+        { kick: [1, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 1, 0, 1, 0],
+          snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+          hat: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1] }),
+      // BOSS: 短調の脅迫的ステカト（Em-Em-C-B / Em-G-D-B、5小節目は半音階の climb）
+      boss: buildTheme(0.092,
+        [
+          { root: 28, chord: [52, 55, 59] }, { root: 28, chord: [52, 55, 59] },
+          { root: 36, chord: [48, 52, 55] }, { root: 23, chord: [47, 51, 54] },
+          { root: 28, chord: [52, 55, 59] }, { root: 31, chord: [55, 59, 62] },
+          { root: 26, chord: [50, 54, 57] }, { root: 23, chord: [47, 51, 54] },
+        ],
+        [
+          [76, 0, 70, 0, 76, 0, 0, 70, 0, 76, 0, 78, 0, 0, 76, 0],
+          [76, 0, 70, 0, 76, 0, 0, 70, 0, 82, 0, 81, 0, 0, 79, 0],
+          [79, 0, 76, 0, 72, 0, 76, 0, 79, 0, 84, 0, 81, 0, 79, 0],
+          [83, 0, 78, 0, 83, 0, 0, 78, 0, 83, 0, 78, 0, 0, 76, 0],
+          [76, 0, 77, 0, 78, 0, 79, 0, 80, 0, 81, 0, 82, 0, 83, 0],
+          [86, 0, 83, 0, 79, 0, 74, 0, 79, 0, 83, 0, 86, 0, 0, 0],
+          [81, 0, 78, 0, 74, 0, 69, 0, 74, 0, 78, 0, 81, 0, 83, 0],
+          [83, 0, 78, 0, 75, 0, 71, 0, 75, 0, 78, 0, 83, 0, 0, 0],
+        ],
+        bassLineDark,
+        { kick: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1],
+          snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1],
+          hat: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1] }),
+    };
+    let musicTimer = null, musicStep = 0, musicNext = 0, musicThemeName = 'stage';
+
+    function playStep(th, step, when) {
+      const L = th.bass.length, s = step % L;
+      const bar = Math.floor(s / 16), sin = s % 16;
+      const fill = sin >= 12 && (bar + 1) % 4 === 0;   // 4小節ごとにスネアフィル
+      if (th.bass[s]) tone(th.bass[s], 0.1, 'triangle', 0.085, 0, when);
+      if (th.lead[s]) tone(th.lead[s], 0.1, 'p25', 0.034, 0, when, 0.22, 0.006);
+      if (th.arp[s]) tone(th.arp[s], 0.05, 'p12', 0.015, 0, when, 0.3);
+      if (th.kick[sin]) { tone(120, 0.1, 'sine', 0.17, 42, when); noiseBurst(0.02, 0.05, when, 3000); }
+      if (th.snare[sin] || fill) { noiseBurst(0.09, 0.085, when, 800); tone(190, 0.05, 'triangle', 0.045, 120, when); }
+      if (th.hat[sin]) noiseBurst(sin === 15 ? 0.07 : 0.02, sin === 15 ? 0.02 : 0.015, when, 6000);
+    }
+
+    function scheduleMusic() {
+      if (!soundOn || !audioCtx) return;
+      const th = THEMES[musicThemeName] || THEMES.stage;
+      while (musicNext < audioCtx.currentTime + 0.18) {
+        playStep(th, musicStep, Math.max(musicNext, audioCtx.currentTime));
+        musicNext += th.step;
+        musicStep++;
+      }
+    }
+
+    function startMusic(theme) {
+      if (theme) musicThemeName = theme;
+      if (musicTimer || !soundOn) return;
+      musicStep = 0;
+      musicNext = audioCtx ? audioCtx.currentTime + 0.08 : 0;
+      musicTimer = setInterval(scheduleMusic, 60);
+    }
+    function stopMusic() {
+      if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
+    }
+    function toggleSound() {
+      soundOn = !soundOn;
+      document.getElementById('btn-sound').innerText = 'SOUND: ' + (soundOn ? 'ON' : 'OFF');
+      if (soundOn) { initAudio(); if (gameState === 'playing') startMusic(); }
+      else stopMusic();
+    }
+
+    // =========================================================
+    //  プレイヤー管理・CPU AI・PeerJS通信
+    // =========================================================
+    const players = {};
+    const playerOrder = [];
+    let hostPlayer = null;
+    let cpuSeq = 0;
+    const dragonCache = PC_COLORS.map(cs => createDragonSprites(cs.pal));
+
+    function addPlayer(id, conn, isKeyboard) {
+      const n = playerOrder.length + 1;
+      const ci = (n - 1) % PC_COLORS.length;
+      const cs = PC_COLORS[ci];
+      const p = {
+        id, conn, isKeyboard,
+        num: n, isSpectator: false, isCPU: false,
+        name: isKeyboard ? 'KEY' : 'MOBILE',
+        colorSet: cs,
+        spr: dragonCache[ci],
+        x: GW / 2, y: GH - 64,
+        inputX: 0, inputY: 0, firing: false,
+        lives: START_LIVES, bombs: START_BOMBS, power: 1, score: 0,
+        neckLv: 0, flameLv: 0,
+        alive: true, invulnUntil: 0, respawnAt: 0,
+        segs: [], wingT: Math.random() * 6, nextFire: 0, shootFlip: false,
+      };
+      rebuildSegs(p);
+      players[id] = p;
+      playerOrder.push(id);
+      return p;
+    }
+
+    function removePlayer(id) {
+      delete players[id];
+      const idx = playerOrder.indexOf(id);
+      if (idx >= 0) playerOrder.splice(idx, 1);
+      updatePlayerBadges();
+    }
+
+    function eachPlayer(fn) {
+      playerOrder.forEach(id => { const p = players[id]; if (p) fn(p); });
+    }
+
+    function rebuildSegs(p) {
+      p.segs = [];
+      for (let i = 0; i < SEG_COUNT; i++) p.segs.push({ x: p.x, y: p.y + 8 + i * SEG_SPACING });
+    }
+
+    function spawnXFor(p) {
+      const count = Math.max(playerOrder.length, 1);
+      const idx = playerOrder.indexOf(p.id);
+      const spacing = Math.min(34, (GW - 36) / count);
+      return Math.max(18, Math.min(GW - 18, GW / 2 + (idx - (count - 1) / 2) * spacing));
+    }
+
+    function addCpuPlayer() {
+      cpuSeq++;
+      const p = addPlayer('cpu-' + cpuSeq, null, false);
+      p.isCPU = true; p.name = 'CPU';
+      p.x = spawnXFor(p); p.y = GH - 72;
+      rebuildSegs(p);
+      p.cpu = { wobbleT: Math.random() * 6, bombCd: 0 };
+      updatePlayerBadges();
+    }
+
+    function removeCpuPlayer() {
+      for (let i = playerOrder.length - 1; i >= 0; i--) {
+        const p = players[playerOrder[i]];
+        if (p && p.isCPU) { removePlayer(p.id); return; }
+      }
+    }
+
+    function updateCPU(p, dt) {
+      const now = Date.now();
+      p.cpu.wobbleT += dt;
+      let rx = 0, ry = 0;
+      eBullets.forEach(b => {
+        const dx = p.x - b.x, dy = p.y - b.y, d = Math.hypot(dx, dy);
+        if (d < 64 && d > 0.01) {
+          const w = (b.vy > 0 ? 1.6 : 0.7) * (64 - d) / 64;
+          rx += (dx / d) * w; ry += (dy / d) * w;
+        }
+      });
+      enemies.forEach(e => {
+        if (e.dead) return;
+        const dx = p.x - e.x, dy = p.y - e.y, d = Math.hypot(dx, dy), safe = e.r + 22;
+        if (d < safe && d > 0.01) {
+          const w = (safe - d) / safe * 1.5;
+          rx += (dx / d) * w; ry += (dy / d) * w;
+        }
+      });
+      let tx = GW / 2, ty = GH - 68, bestItem = null, bid = 115;
+      items.forEach(it => {
+        if (it.y < 16 || it.y > GH - 24) return;
+        const d = Math.hypot(it.x - p.x, it.y - p.y);
+        if (d < bid) { bid = d; bestItem = it; }
+      });
+      if (bestItem) { tx = bestItem.x; ty = bestItem.y; }
+      else {
+        let anchor = null, ad = Infinity;
+        playerOrder.forEach(id => {
+          const q = players[id];
+          if (q && q.alive && !q.isSpectator && !q.isCPU) {
+            const d = Math.hypot(q.x - p.x, q.y - p.y);
+            if (d < ad) { ad = d; anchor = q; }
+          }
+        });
+        if (anchor) {
+          tx = anchor.x + Math.sin(p.cpu.wobbleT * 0.7) * 28;
+          ty = Math.min(GH - 36, anchor.y + 30 + Math.cos(p.cpu.wobbleT * 0.9) * 10);
+        } else {
+          tx = GW / 2 + Math.sin(p.cpu.wobbleT * 0.6) * 52;
+        }
+      }
+      tx = Math.max(14, Math.min(GW - 14, tx));
+      ty = Math.max(28, Math.min(GH - 34, ty));
+      const dirX = tx - p.x, dirY = ty - p.y, dl = Math.hypot(dirX, dirY);
+      p.inputX = dl > 12 ? dirX / dl : 0;
+      p.inputY = dl > 12 ? dirY / dl : 0;
+      const rl = Math.hypot(rx, ry);
+      if (rl > 0.01) {
+        const blend = Math.min(1, rl) * 0.85;
+        p.inputX = p.inputX * (1 - blend) + (rx / rl) * blend;
+        p.inputY = p.inputY * (1 - blend) + (ry / rl) * blend;
+      }
+      p.inputX = Math.max(-1, Math.min(1, p.inputX));
+      p.inputY = Math.max(-1, Math.min(1, p.inputY));
+      p.firing = enemies.some(e => !e.dead);
+      if (p.bombs > 0 && now > p.cpu.bombCd) {
+        const bigOnField = enemies.some(e => !e.dead && (e.type === 'boss' || e.type === 'miniboss'));
+        let crowded = 0;
+        eBullets.forEach(b => { if (Math.hypot(b.x - p.x, b.y - p.y) < 55) crowded++; });
+        if (crowded >= 5 || (bigOnField && Math.random() < 0.003)) {
+          tryBomb(p); p.cpu.bombCd = now + 6000;
+        }
+      }
+    }
+
+    // --- PeerJS 通信 ---
+    function sendTo(p, msg) {
+      if (p && p.conn && p.conn.open) { try { p.conn.send(msg); } catch (e) { /* noop */ } }
+    }
+    function sendHud(p) {
+      sendTo(p, { type: 'hud', life: p.lives, bombs: p.bombs, power: p.power, score: p.score });
+    }
+    function sendResetAll() {
+      eachPlayer(p => sendTo(p, { type: 'reset', life: p.lives, bombs: p.bombs, power: p.power, score: p.score }));
+    }
+
+    try {
+      const peer = new Peer();
+      peer.on('open', (id) => {
+        document.getElementById('status').innerText = 'ID: ' + id;
+        const baseUrl = window.location.href.substring(0, window.location.href.lastIndexOf('/') + 1);
+        const joinUrl = `${baseUrl}controller.html?host=${id}`;
+        try { new QRCode(document.getElementById('qrcode'), { text: joinUrl, width: 120, height: 120 }); } catch (e) { /* noop */ }
+      });
+      peer.on('error', () => { document.getElementById('status').innerText = 'オフライン / 接続エラー'; });
+      peer.on('connection', (conn) => {
+        if (!hostPlayer) hostPlayer = addPlayer('host-keyboard', null, true);
+        const p = addPlayer(conn.peer, conn, false);
+        updatePlayerBadges();
+        conn.on('open', () => {
+          sendTo(p, {
+            type: 'init', num: p.num, spectator: p.isSpectator,
+            color: p.colorSet.main, life: p.lives, bombs: p.bombs, power: p.power, score: p.score,
+          });
+        });
+        conn.on('data', (data) => {
+          const pl = players[conn.peer];
+          if (!pl || pl.isSpectator) return;
+          if (data.type === 'state') {
+            pl.inputX = Math.max(-1, Math.min(1, data.vx || 0));
+            pl.inputY = Math.max(-1, Math.min(1, data.vy || 0));
+            pl.firing = !!data.firing;
+          } else if (data.type === 'bomb') tryBomb(pl);
+        });
+        conn.on('close', () => removePlayer(conn.peer));
+      });
+    } catch (e) {
+      document.getElementById('status').innerText = 'ローカルモード';
+    }
+
+    // --- キーボード入力 ---
+    const keys = {};
+    window.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+      if (e.code === 'Enter' && (gameState === 'title' || gameState === 'gameover')) { initAudio(); startGame(); }
+      if (e.code === 'KeyM') toggleSound();
+      if (e.code === 'KeyP' && gameState === 'playing') togglePause();
+      if (e.code === 'KeyC') addCpuPlayer();
+      if (e.code === 'KeyV') removeCpuPlayer();
+    });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+    canvas.addEventListener('click', () => {
+      initAudio();
+      if (gameState === 'title' || gameState === 'gameover') startGame();
+    });
+
+    function readKeyboardInput(p) {
+      if (!p || !p.isKeyboard) return;
+      p.inputX = ((keys.ArrowRight || keys.KeyD) ? 1 : 0) - ((keys.ArrowLeft || keys.KeyA) ? 1 : 0);
+      p.inputY = ((keys.ArrowDown || keys.KeyS) ? 1 : 0) - ((keys.ArrowUp || keys.KeyW) ? 1 : 0);
+      p.firing = !!(keys.Space || keys.KeyZ);
+      if (keys.KeyX || keys.ShiftLeft || keys.ShiftRight) { tryBomb(p); keys.KeyX = false; }
+    }
+
+    document.getElementById('btn-start').addEventListener('click', () => { initAudio(); startGame(); });
+    document.getElementById('btn-cpu-add').addEventListener('click', addCpuPlayer);
+    document.getElementById('btn-cpu-remove').addEventListener('click', removeCpuPlayer);
+    document.getElementById('btn-sound').addEventListener('click', toggleSound);
+    document.getElementById('btn-pause').addEventListener('click', () => { if (gameState === 'playing') togglePause(); });
+
+    function updatePlayerBadges() {
+      const list = document.getElementById('player-list');
+      if (!list) return;
+      list.innerHTML = '';
+      playerOrder.map(id => players[id]).filter(Boolean).sort((a, b) => a.num - b.num).forEach(p => {
+        const div = document.createElement('div');
+        div.className = 'player-badge' + (!p.alive && !p.isSpectator ? ' dead' : '');
+        div.style.background = p.isSpectator ? '#5a5a6e' : p.colorSet.main;
+        const hearts = '♥'.repeat(Math.max(0, p.lives));
+        const bombs = '💣'.repeat(Math.max(0, p.bombs));
+        div.innerHTML = `<span>P${p.num} ${p.name}</span><span style="color:${p.colorSet.dark}">${hearts || 'OUT'}</span><span>${bombs}</span><span>LV${p.power}</span><span class="score">${p.score}</span>`;
+        list.appendChild(div);
+      });
+    }
+    setInterval(updatePlayerBadges, 500);
+
+    // =========================================================
+    //  ゲーム状態・エフェクト・ハイスコア
+    // =========================================================
+    let gameState = 'title';
+    let paused = false;
+    let stage = 1, wave = 0, waveActive = false;
+    let stagePhase = 'waves';
+    let bossActive = false, bossRef = null;
+    let timers = [];
+    let banner = { text: '', sub: '', color: '#ffd23e', start: 0, until: 0 };
+    let screenFlash = 0, shake = 0, lastHitSfx = 0, lastEShootSfx = 0;
+    let highScore = 80000;
+    try { highScore = Math.max(80000, parseInt(localStorage.getItem('dragon_breath_hi') || '80000', 10)); } catch (e) { /* noop */ }
+
+    let bullets = [], eBullets = [], enemies = [], items = [];
+    let particles = [], floats = [], rings = [], explosions = [];
+
+    function schedule(fn, ms) { timers.push({ t: Date.now() + ms, fn }); }
+    function processTimers() {
+      if (!timers.length) return;
+      const now = Date.now(), due = [];
+      timers = timers.filter(tm => { if (now >= tm.t) { due.push(tm); return false; } return true; });
+      for (let i = 0; i < due.length; i++) due[i].fn();
+    }
+    function stageMult() { return 1 + 0.3 * (stage - 1); }
+    function showBanner(text, sub, color, ms) {
+      const now = Date.now();
+      banner = { text, sub: sub || '', color: color || '#ffd23e', start: now, until: now + (ms || 1800) };
+    }
+    function addFloat(x, y, text, color) { floats.push({ x, y, text, color: color || '#fff', life: 1.0 }); }
+
+    function addScore(p, pts) {
+      if (!p || p.isSpectator) return;
+      p.score += pts;
+      if (p.score > highScore) {
+        highScore = p.score;
+        try { localStorage.setItem('dragon_breath_hi', String(highScore)); } catch (e) { /* noop */ }
+      }
+      sendHud(p);
+    }
+
+    function explode(x, y, color, n, power, big) {
+      // 多段階アーケード爆発コア（白閃光→黄金火球→橙炎輪）
+      explosions.push({ x, y, r: big ? 22 : 11, life: big ? 0.38 : 0.24, maxLife: big ? 0.38 : 0.24 });
+      const colors = [color, '#fff080', '#ff8020', '#ff3010', '#ffffff'];
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = (0.25 + Math.random() * 0.85) * (power || 95);
+        const life = 0.28 + Math.random() * 0.42;
+        particles.push({
+          x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+          life, maxLife: life,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          size: 1 + (Math.random() < 0.45 ? 1 : 0),
+          glow: true,
+        });
+      }
+    }
+
+    // =========================================================
+    //  敵・ボス・ウェーブ進行
+    // =========================================================
+    const ENEMY_DEF = {
+      bat: { hp: 3, score: 100, r: 7 },
+      diver: { hp: 2, score: 150, r: 8 },
+      gunner: { hp: 5, score: 200, r: 8 },
+      wyvern: { hp: 6, score: 250, r: 9 },
+      miniboss: { hp: 65, score: 2000, r: 16 },
+      boss: { hp: 220, score: 5000, r: 24 },
+    };
+
+    function spawnEnemy(type, x, y, opts) {
+      const def = ENEMY_DEF[type], mult = stageMult();
+      const e = Object.assign({
+        type, x, y,
+        hp: Math.round(def.hp * (type === 'miniboss' || type === 'boss' ? mult : 1 + (mult - 1) * 0.5)),
+        maxHp: 0, r: def.r,
+        score: def.score * (type === 'miniboss' || type === 'boss' ? stage : 1),
+        t: 0, phase: Math.random() * Math.PI * 2,
+        vx: 0, vy: 0, state: 'enter', nextAtk: 0, homeY: 0, baseX: x,
+        hitFlash: 0, dead: false,
+      }, opts || {});
+      e.maxHp = e.hp;
+      if (type === 'gunner') { e.homeY = 48 + Math.random() * 54; e.vx = (Math.random() < 0.5 ? -1 : 1) * 20; }
+      if (type === 'wyvern') { e.dir = opts && opts.dir ? opts.dir : (x < GW / 2 ? 1 : -1); }
+      if (type === 'miniboss' || type === 'boss') { e.homeY = type === 'boss' ? 62 : 66; }
+      enemies.push(e);
+      return e;
+    }
+
+    function nearestAlivePlayer(x, y) {
+      let best = null, bd = Infinity;
+      eachPlayer(p => {
+        if (p.alive && !p.isSpectator) {
+          const d = Math.hypot(p.x - x, p.y - y);
+          if (d < bd) { bd = d; best = p; }
+        }
+      });
+      return best || { x: GW / 2, y: GH - 50 };
+    }
+
+    function eShoot(x, y, vx, vy, big) {
+      eBullets.push({ x, y, vx, vy, r: big ? 3.5 : 2.5, spr: big ? EB_SPR_BIG : EB_SPR });
+      const n = Date.now();
+      if (n - lastEShootSfx > 110) { lastEShootSfx = n; SFX.eshoot(); }
+    }
+    function eAimShoot(x, y, speed, big) {
+      const tgt = nearestAlivePlayer(x, y);
+      const a = Math.atan2(tgt.y - y, tgt.x - x);
+      eShoot(x, y, Math.cos(a) * speed, Math.sin(a) * speed, big);
+    }
+
+    function updateEnemy(e, dt) {
+      const now = Date.now(), mult = stageMult();
+      e.t += dt;
+      if (e.hitFlash > 0) e.hitFlash -= dt * 1000;
+
+      if (e.type === 'bat') {
+        e.y += (42 + stage * 4) * dt;
+        e.x = e.baseX + Math.sin(e.t * 3 + e.phase) * 28;
+        if (stage >= 2 && now >= e.nextAtk && e.y > 55 && e.y < GH - 85) {
+          e.nextAtk = now + 2200; eAimShoot(e.x, e.y, 80 * Math.min(1.4, mult));
+        }
+      } else if (e.type === 'diver') {
+        if (e.state === 'enter') {
+          e.y += 95 * dt;
+          if (e.y >= e.homeY) { e.state = 'aim'; e.nextAtk = now + 500 + Math.random() * 600; }
+        } else if (e.state === 'aim') {
+          e.y += 12 * dt;
+          if (now >= e.nextAtk) {
+            const tgt = nearestAlivePlayer(e.x, e.y);
+            const a = Math.atan2(tgt.y - e.y, tgt.x - e.x);
+            const sp = 175 * Math.min(1.5, mult);
+            e.vx = Math.cos(a) * sp; e.vy = Math.sin(a) * sp;
+            e.state = 'dive';
+          }
+        } else { e.x += e.vx * dt; e.y += e.vy * dt; }
+      } else if (e.type === 'gunner') {
+        if (e.y < e.homeY) e.y += 55 * dt;
+        else {
+          e.x += e.vx * dt;
+          if (e.x < 18) { e.x = 18; e.vx = Math.abs(e.vx); }
+          if (e.x > GW - 18) { e.x = GW - 18; e.vx = -Math.abs(e.vx); }
+          e.y = e.homeY + Math.sin(e.t * 2) * 4;
+          if (now >= e.nextAtk) {
+            e.nextAtk = now + Math.max(900, 1500 / mult);
+            eAimShoot(e.x, e.y + 8, 88 * Math.min(1.4, mult));
+          }
+        }
+      } else if (e.type === 'wyvern') {
+        e.x += e.dir * 58 * mult * dt;
+        e.y = e.baseY + Math.sin(e.t * 2.2 + e.phase) * 20;
+        if (now >= e.nextAtk && e.x > 12 && e.x < GW - 12) {
+          e.nextAtk = now + 1500;
+          const tgt = nearestAlivePlayer(e.x, e.y);
+          const base = Math.atan2(tgt.y - e.y, tgt.x - e.x);
+          [-0.42, 0, 0.42].forEach(off => eShoot(e.x, e.y + 6, Math.cos(base + off) * 92, Math.sin(base + off) * 92));
+        }
+        if ((e.dir > 0 && e.x > GW + 20) || (e.dir < 0 && e.x < -20)) e.dead = true;
+      } else if (e.type === 'miniboss') {
+        if (e.y < e.homeY) e.y += 34 * dt;
+        else {
+          e.x = GW / 2 + Math.sin(e.t * 0.8 + e.phase) * 68;
+          if (now >= e.nextAtk) {
+            e.nextAtk = now + 1900;
+            if (Math.random() < 0.65) {
+              const tgt = nearestAlivePlayer(e.x, e.y);
+              const base = Math.atan2(tgt.y - e.y, tgt.x - e.x);
+              [-0.5, -0.25, 0, 0.25, 0.5].forEach(off => eShoot(e.x, e.y + 10, Math.cos(base + off) * 95, Math.sin(base + off) * 95, true));
+            } else {
+              spawnEnemy('bat', e.x - 24, e.y, { baseX: e.x - 24 });
+              spawnEnemy('bat', e.x + 24, e.y, { baseX: e.x + 24 });
+            }
+          }
+        }
+      } else if (e.type === 'boss') {
+        updateBoss(e, dt, now, mult);
+      }
+      if (e.y > GH + 28 && e.type !== 'miniboss' && e.type !== 'boss') e.dead = true;
+    }
+
+    function updateBoss(e, dt, now, mult) {
+      if (e.y < e.homeY) { e.y += 30 * dt; return; }
+      e.x = GW / 2 + Math.sin(e.t * 0.55) * 64;
+      const ratio = e.hp / e.maxHp;
+      const phase = ratio > 0.66 ? 1 : (ratio > 0.33 ? 2 : 3);
+      if (phase !== e.phase) {
+        e.phase = phase;
+        showBanner('DRAGON FURY!', '', '#ff5050', 950);
+        SFX.phaseUp();
+        screenFlash = Math.max(screenFlash, 0.35);
+        shake = Math.max(shake, 4);
+      }
+      if (e.beamUntil) {
+        if (now < e.beamUntil) {
+          if (now >= e.beamNext) {
+            e.beamNext = now + 65;
+            const tgt = nearestAlivePlayer(e.x, e.y);
+            const a = Math.atan2(tgt.y - e.y, tgt.x - e.x) + (Math.random() - 0.5) * 0.14;
+            eShoot(e.x, e.y + 16, Math.cos(a) * 195, Math.sin(a) * 195, true);
+            particles.push({
+              x: e.x + (Math.random() - 0.5) * 8, y: e.y + 14,
+              vx: (Math.random() - 0.5) * 45, vy: 65 + Math.random() * 45,
+              life: 0.25, maxLife: 0.25, color: '#ff8020', size: 2, glow: true,
+            });
+          }
+        } else e.beamUntil = 0;
+      }
+      const interval = phase === 1 ? 2100 : (phase === 2 ? 1650 : 1300);
+      if (now >= e.nextAtk) {
+        e.nextAtk = now + interval;
+        e.attackIdx = ((e.attackIdx || 0) + 1) % (phase === 3 ? 4 : (phase === 1 ? 2 : 3));
+        const sp = (88 + stage * 6) * Math.min(1.5, mult);
+        if (e.attackIdx === 0) {
+          const tgt = nearestAlivePlayer(e.x, e.y);
+          const base = Math.atan2(tgt.y - e.y, tgt.x - e.x);
+          const n = phase === 1 ? 5 : 7;
+          for (let i = 0; i < n; i++) {
+            const off = (i - (n - 1) / 2) * 0.22;
+            eShoot(e.x, e.y + 14, Math.cos(base + off) * sp, Math.sin(base + off) * sp, phase >= 2);
+          }
+        } else if (e.attackIdx === 1) {
+          const n = 8 + phase * 3;
+          for (let i = 0; i < n; i++) {
+            const a = (i / n) * Math.PI * 2 + e.t;
+            eShoot(e.x, e.y, Math.cos(a) * sp * 0.8, Math.sin(a) * sp * 0.8, phase >= 3);
+          }
+        } else if (e.attackIdx === 2) {
+          if (phase === 2) {
+            spawnEnemy('bat', 30, e.y, { baseX: 30 });
+            spawnEnemy('bat', GW - 30, e.y, { baseX: GW - 30 });
+          } else {
+            spawnEnemy('wyvern', -14, 60 + Math.random() * 60, { baseY: 60 + Math.random() * 60, dir: 1 });
+          }
+        } else {
+          e.beamUntil = now + 1600; e.beamNext = now + 600;
+          showBanner('DRAGON BEAM!', '', '#ff8040', 800);
+          SFX.warn();
+        }
+        SFX.warn();
+      }
+    }
+
+    function damageEnemy(e, dmg, owner) {
+      if (e.dead) return;
+      e.hp -= dmg;
+      e.hitFlash = 70;
+      const now = Date.now();
+      if (now - lastHitSfx > 55) { lastHitSfx = now; SFX.hit(); }
+      if (e.hp <= 0) killEnemy(e, owner);
+    }
+
+    function killEnemy(e, owner) {
+      e.dead = true;
+      const big = e.type === 'miniboss' || e.type === 'boss';
+      explode(e.x, e.y, '#ff9030', big ? 48 : 18, big ? 150 : 95, big);
+      rings.push({ x: e.x, y: e.y, r: 4, maxR: big ? 74 : 28, life: 0.32, maxLife: 0.32, rgb: '255,160,50' });
+      if (big) {
+        rings.push({ x: e.x, y: e.y, r: 2, maxR: 112, life: 0.5, maxLife: 0.5, rgb: '255,220,90' });
+        screenFlash = Math.max(screenFlash, 0.3);
+      }
+      if (big) SFX.bigBoom(); else SFX.boom();
+      shake = Math.max(shake, big ? 8 : 2.5);
+      if (owner && !owner.isSpectator) {
+        addScore(owner, e.score);
+        addFloat(e.x, e.y, '+' + e.score, '#ffd23e');
+      }
+      if (big) {
+        maybeDropItem(e.x - 14, e.y, 'power');
+        maybeDropItem(e.x + 14, e.y, 'bomb');
+        if (e.type === 'boss') maybeDropItem(e.x, e.y - 10, 'life');
+        maybeDropItem(e.x, e.y + 10);
+      } else if (Math.random() < 0.45) {
+        maybeDropItem(e.x, e.y);
+      }
+      if (e.type === 'boss') bossDefeated(e);
+      if (e.type === 'miniboss') showBanner('ENEMY DOWN!', '', '#7bed9f', 1200);
+      updatePlayerBadges();
+    }
+
+    function bossDefeated(e) {
+      bossActive = false; bossRef = null;
+      startMusic('stage'); SFX.stageClear();
+      showBanner('AREA CLEAR!', 'AREA ' + stage + ' CONQUERED', '#7bed9f', 2600);
+      for (let i = 0; i < 8; i++) {
+        schedule(() => {
+          const cx = e.x + (Math.random() - 0.5) * 50, cy = e.y + (Math.random() - 0.5) * 34;
+          explode(cx, cy, '#ff7030', 16, 120, true);
+          rings.push({ x: cx, y: cy, r: 2, maxR: 44, life: 0.3, maxLife: 0.3, rgb: '255,180,60' });
+          SFX.boom(); shake = Math.max(shake, 5);
+        }, i * 150);
+      }
+      schedule(() => { stage++; startStage(); }, 3200);
+    }
+
+    function nextWave() {
+      wave++; waveActive = true;
+      const pick = wave <= 3 ? (wave - 1) : Math.floor(Math.random() * 7);
+      if (pick === 0) {
+        const n = Math.min(9, 5 + stage);
+        for (let i = 0; i < n; i++) schedule(() => { const bx = GW / 2 + (i - (n - 1) / 2) * 22; spawnEnemy('bat', bx, -14, { baseX: bx }); }, i * 300);
+      } else if (pick === 1) {
+        const n = Math.min(8, 4 + stage);
+        for (let i = 0; i < n; i++) schedule(() => spawnEnemy('diver', 24 + Math.random() * (GW - 48), -14, { homeY: 42 + Math.random() * 60 }), i * 430);
+        for (let i = 0; i < 2 + Math.floor(stage / 2); i++) schedule(() => { const bx = 22 + Math.random() * (GW - 44); spawnEnemy('bat', bx, -14, { baseX: bx }); }, 600 + i * 700);
+      } else if (pick === 2) {
+        const ng = Math.min(3, 1 + Math.floor(stage / 2));
+        for (let i = 0; i < ng; i++) schedule(() => spawnEnemy('gunner', 40 + Math.random() * (GW - 80), -16), i * 900);
+        const nw = Math.min(3, 1 + Math.floor(stage / 2));
+        for (let i = 0; i < nw; i++) {
+          const side = i % 2 === 0 ? -16 : GW + 16, by = 50 + Math.random() * 90;
+          schedule(() => spawnEnemy('wyvern', side, by, { baseY: by, dir: side < 0 ? 1 : -1 }), 500 + i * 1300);
+        }
+      } else if (pick === 3) {
+        const n = Math.min(12, 7 + stage);
+        for (let i = 0; i < n; i++) schedule(() => { const bx = 18 + Math.random() * (GW - 36); spawnEnemy('bat', bx, -14, { baseX: bx }); }, i * 180);
+        schedule(() => spawnEnemy('gunner', GW / 2, -16), n * 180 + 400);
+      } else if (pick === 4) {
+        for (let s = 0; s < 2; s++) {
+          const side = s === 0 ? -16 : GW + 16, by = 46 + s * 60 + Math.random() * 30, dir = side < 0 ? 1 : -1;
+          schedule(() => spawnEnemy('wyvern', side, by, { baseY: by, dir }), s * 800);
+          for (let i = 0; i < 3; i++) schedule(() => { const bx = GW / 2 + (Math.random() - 0.5) * 80; spawnEnemy('bat', bx, -14, { baseX: bx }); }, 300 + s * 800 + i * 500);
+        }
+      } else if (pick === 5) {
+        const nd = Math.min(6, 3 + Math.floor(stage / 2));
+        for (let i = 0; i < nd; i++) schedule(() => spawnEnemy('diver', 24 + Math.random() * (GW - 48), -14, { homeY: 42 + Math.random() * 60 }), i * 350);
+        const nbat = Math.min(8, 4 + stage);
+        for (let i = 0; i < nbat; i++) schedule(() => { const bx = 18 + Math.random() * (GW - 36); spawnEnemy('bat', bx, -14, { baseX: bx }); }, 500 + i * 260);
+        const side = Math.random() < 0.5 ? -16 : GW + 16, by = 60 + Math.random() * 80;
+        schedule(() => spawnEnemy('wyvern', side, by, { baseY: by, dir: side < 0 ? 1 : -1 }), 1400);
+      } else {
+        const ng = Math.min(3, 1 + Math.floor(stage / 2)) + 1;
+        for (let i = 0; i < ng; i++) {
+          const gx = 32 + Math.random() * (GW - 64);
+          schedule(() => spawnEnemy('gunner', gx, -16), i * 700);
+          for (let j = 0; j < 2; j++) schedule(() => { const bx = Math.max(12, Math.min(GW - 12, gx + (j === 0 ? -30 : 30))); spawnEnemy('bat', bx, -14, { baseX: bx }); }, i * 700 + 400 + j * 300);
+        }
+      }
+    }
+
+    const AREA_NAMES = ['VOLCANO VALLEY', 'ANCIENT SEA', 'DARK JUNGLE', 'CRIMSON CASTLE'];
+    function startStage() {
+      wave = 0; waveActive = false; stagePhase = 'waves';
+      const aIdx = (stage - 1) % 4;
+      buildAreaTerrain(aIdx);
+      showBanner('AREA ' + stage, AREA_NAMES[aIdx], '#ffd23e', 2000);
+      schedule(() => nextWave(), 2200);
+    }
+
+    function spawnMiniboss() {
+      showBanner('WARNING!', 'TWIN-HEADED GUARDIAN', '#ff5050', 2000);
+      SFX.warn();
+      eachPlayer(p => sendTo(p, { type: 'warning' }));
+      schedule(() => spawnEnemy('miniboss', GW / 2, -20), 1800);
+    }
+
+    function spawnBoss() {
+      showBanner('WARNING!', 'DEATH DRAGON', '#ff5050', 2200);
+      SFX.warn();
+      eachPlayer(p => sendTo(p, { type: 'warning' }));
+      schedule(() => {
+        bossRef = spawnEnemy('boss', GW / 2, -36);
+        bossRef.phase = 1; bossActive = true;
+        startMusic('boss');
+      }, 2000);
+    }
+
+    // =========================================================
+    //  プレイヤー行動（灼熱火柱ショット・ボム・被弾・アイテム）
+    // =========================================================
+    const FIRE_PATTERNS = [
+      [[0, 0]],
+      [[-7, 0], [7, 0]],
+      [[-11, -0.06], [0, 0], [11, 0.06]],
+      [[-15, -0.18], [-7.5, -0.07], [0, 0], [7.5, 0.07], [15, 0.18]],
+    ];
+
+    function tryFire(p) {
+      const now = Date.now();
+      if (now < p.nextFire) return;
+      let mine = 0;
+      for (let i = 0; i < bullets.length; i++) if (bullets[i].owner === p) mine++;
+      if (mine >= MAX_BULLETS_PER_PLAYER) { p.nextFire = now + 120; return; }
+      p.nextFire = now + Math.max(55, (p.power >= 4 ? 105 : 135) - (p.neckLv || 0) * 12);
+      const lv = Math.max(1, Math.min(MAX_POWER, p.power));
+      const frames = FIRE_PILLARS[lv - 1];
+      FIRE_PATTERNS[lv - 1].forEach(([dx, ang]) => {
+        bullets.push({
+          x: p.x + dx, y: p.y - 16,
+          vx: Math.sin(ang) * BULLET_SPEED,
+          vy: -Math.cos(ang) * BULLET_SPEED,
+          dmg: 1 + (p.flameLv || 0) + (p.neckLv || 0),
+          frames,
+          scale: 1 + (p.flameLv || 0) * 0.22,
+          owner: p,
+        });
+      });
+      for (let i = 0; i < 3; i++) {
+        particles.push({
+          x: p.x + (Math.random() - 0.5) * 12, y: p.y - 14,
+          vx: (Math.random() - 0.5) * 32, vy: -45 - Math.random() * 35,
+          life: 0.15, maxLife: 0.15, color: Math.random() < 0.5 ? '#fff060' : '#ff8020', size: 1, glow: true,
+        });
+      }
+      p.shootFlip = !p.shootFlip;
+      if (p.shootFlip) SFX.shoot();
+    }
+
+    function tryBomb(p) {
+      if (!p || p.isSpectator || !p.alive || p.bombs <= 0 || gameState !== 'playing' || paused) return;
+      p.bombs--;
+      sendHud(p); sendTo(p, { type: 'bomb' });
+      rings.push({ x: p.x, y: p.y, r: 10, maxR: 180, life: 0.55, maxLife: 0.55, rgb: '255,210,80' });
+      screenFlash = 0.48; shake = Math.max(shake, 7);
+      eBullets = [];
+      enemies.slice().forEach(e => damageEnemy(e, 14, p));
+      p.invulnUntil = Date.now() + 2200;
+      SFX.bomb(); updatePlayerBadges();
+    }
+
+    function damagePlayer(p) {
+      const now = Date.now();
+      if (!p.alive || p.isSpectator || now < p.invulnUntil || gameState !== 'playing') return;
+      p.lives--;
+      p.power = Math.max(1, p.power - 1);
+      explode(p.x, p.y, p.colorSet.main, 28, 125, true);
+      screenFlash = Math.max(screenFlash, 0.32); shake = Math.max(shake, 5);
+      SFX.damage(); sendTo(p, { type: 'hit' }); sendHud(p);
+      p.alive = false;
+      p.respawnAt = p.lives <= 0 ? 0 : now + 1500;
+      sendTo(p, { type: 'dead', respawnAt: p.respawnAt });
+      checkGameOver(); updatePlayerBadges();
+    }
+
+    function respawnPlayer(p) {
+      p.alive = true; p.respawnAt = 0;
+      p.x = spawnXFor(p); p.y = GH - 58;
+      p.invulnUntil = Date.now() + 2500;
+      p.power = 1; p.bombs = START_BOMBS; p.neckLv = 0; p.flameLv = 0;
+      rebuildSegs(p);
+      sendTo(p, { type: 'respawn', life: p.lives, bombs: p.bombs, power: p.power, score: p.score });
+      updatePlayerBadges();
+    }
+
+    function checkGameOver() {
+      const humans = playerOrder.map(id => players[id]).filter(p => p && !p.isSpectator);
+      if (humans.length && humans.every(p => p.lives <= 0)) {
+        gameState = 'gameover';
+        stopMusic(); SFX.gameOver();
+        humans.forEach(p => sendTo(p, { type: 'gameover', score: p.score }));
+        updatePlayerBadges();
+      }
+    }
+
+    function maybeDropItem(x, y, forceType) {
+      let type = forceType;
+      if (!type) {
+        const r = Math.random();
+        if (r < 0.30) type = 'power';
+        else if (r < 0.50) type = 'gem';
+        else if (r < 0.64) type = 'bomb';
+        else if (r < 0.80) type = 'neck';
+        else if (r < 0.94) type = 'flame';
+        else type = 'life';
+      }
+      items.push({ type, x, y, vy: 36, t: Math.random() * 6 });
+    }
+
+    function applyItem(p, it) {
+      if (it.type === 'power') {
+        if (p.power < MAX_POWER) { p.power++; addFloat(it.x, it.y, 'FIRE UP!', '#ff9060'); SFX.power(); }
+        else { addScore(p, 300); addFloat(it.x, it.y, '+300', '#ffd23e'); SFX.pickup(); }
+      } else if (it.type === 'bomb') {
+        if (p.bombs < MAX_BOMBS) { p.bombs++; addFloat(it.x, it.y, 'BOMB +1', '#80c0ff'); SFX.pickup(); }
+        else { addScore(p, 300); addFloat(it.x, it.y, '+300', '#ffd23e'); SFX.pickup(); }
+      } else if (it.type === 'neck') {
+        if ((p.neckLv || 0) < MAX_NECK_LV) { p.neckLv++; addFloat(it.x, it.y, 'HEAD +1!', '#70f0ff'); SFX.power(); }
+        else { addScore(p, 300); addFloat(it.x, it.y, '+300', '#ffd23e'); SFX.pickup(); }
+      } else if (it.type === 'flame') {
+        if ((p.flameLv || 0) < MAX_FLAME_LV) { p.flameLv++; addFloat(it.x, it.y, 'FLAME UP!', '#ff8040'); SFX.power(); }
+        else { addScore(p, 300); addFloat(it.x, it.y, '+300', '#ffd23e'); SFX.pickup(); }
+      } else if (it.type === 'life') {
+        p.lives++; addFloat(it.x, it.y, '1UP!', '#ffc0e0'); SFX.oneUp();
+      } else {
+        addScore(p, 500); addFloat(it.x, it.y, '+500', '#ffe070'); SFX.pickup();
+      }
+      sendHud(p); sendTo(p, { type: 'pickup' }); updatePlayerBadges();
+    }
+
+    function startGame() {
+      if (!hostPlayer) hostPlayer = addPlayer('host-keyboard', null, true);
+      bullets = []; eBullets = []; enemies = []; items = [];
+      particles = []; floats = []; rings = []; explosions = []; timers = [];
+      stage = 1; wave = 0; waveActive = false; stagePhase = 'waves';
+      bossActive = false; bossRef = null;
+      screenFlash = 0; shake = 0; paused = false;
+      eachPlayer(p => {
+        p.lives = START_LIVES; p.bombs = START_BOMBS; p.power = 1; p.score = 0;
+        p.neckLv = 0; p.flameLv = 0; p.alive = true; p.respawnAt = 0;
+        p.invulnUntil = Date.now() + 2200;
+        p.inputX = 0; p.inputY = 0; p.firing = false; p.nextFire = 0;
+        p.x = spawnXFor(p); p.y = GH - 58;
+        rebuildSegs(p);
+      });
+      sendResetAll();
+      gameState = 'playing';
+      initAudio(); startMusic('stage'); startStage(); updatePlayerBadges();
+    }
+
+    function togglePause() {
+      paused = !paused;
+      if (paused) stopMusic();
+      else if (soundOn && gameState === 'playing') startMusic();
+    }
+
+    // =========================================================
+    //  更新処理
+    // =========================================================
+    function updateTerrain(dt) {
+      terrainScroll = (terrainScroll + 26 * dt) % MAP_H;
+      // AREA 1 火山火口からの溶岩噴火パーティクル
+      if (currentAreaIdx === 0 && Math.random() < 0.14) {
+        areaVolcanoes.forEach(v => {
+          const sy = (v.y + terrainScroll) % MAP_H;
+          if (sy > 20 && sy < GH - 20 && Math.random() < 0.35) {
+            for (let i = 0; i < 3; i++) {
+              particles.push({
+                x: v.x + (Math.random() - 0.5) * 6, y: sy,
+                vx: (Math.random() - 0.5) * 34, vy: -35 - Math.random() * 55,
+                life: 0.45 + Math.random() * 0.3, maxLife: 0.75,
+                color: Math.random() < 0.5 ? '#ffe040' : '#ff5018', size: 1 + (Math.random() < 0.4 ? 1 : 0), glow: true,
+              });
+            }
+          }
+        });
+      }
+    }
+
+    function updatePlayer(p, dt) {
+      const now = Date.now();
+      if (p.isSpectator) return;
+      if (!p.alive) {
+        if (p.respawnAt && now >= p.respawnAt) respawnPlayer(p);
+        return;
+      }
+      if (p.isCPU) updateCPU(p, dt);
+      else readKeyboardInput(p);
+      p.x += p.inputX * PLAYER_SPEED * dt;
+      p.y += p.inputY * PLAYER_SPEED * dt;
+      p.x = Math.max(14, Math.min(GW - 14, p.x));
+      p.y = Math.max(24, Math.min(GH - 32, p.y));
+
+      let prev = { x: p.x, y: p.y + 6 };
+      p.segs.forEach(s => {
+        const dx = prev.x - s.x, dy = prev.y - s.y, d = Math.hypot(dx, dy);
+        if (d > SEG_SPACING) { const k = (d - SEG_SPACING) / d; s.x += dx * k; s.y += dy * k; }
+        prev = s;
+      });
+      p.wingT += dt * ((Math.abs(p.inputX) + Math.abs(p.inputY) > 0.1) ? 14 : 8);
+      if (p.firing) tryFire(p);
+    }
+
+    function update(dt) {
+      processTimers();
+      updateTerrain(dt);
+      playerOrder.forEach(id => { const p = players[id]; if (p) updatePlayer(p, dt); });
+      enemies.forEach(e => { if (!e.dead) updateEnemy(e, dt); });
+      enemies = enemies.filter(e => !e.dead);
+
+      bullets = bullets.filter(b => {
+        b.x += b.vx * dt; b.y += b.vy * dt;
+        if (b.y < -24 || b.x < -12 || b.x > GW + 12) return false;
+        if (Math.random() < 0.35) {
+          particles.push({
+            x: b.x + (Math.random() - 0.5) * 4, y: b.y + 8,
+            vx: (Math.random() - 0.5) * 16, vy: 28 + Math.random() * 20,
+            life: 0.18, maxLife: 0.18, color: Math.random() < 0.5 ? '#ff8020' : '#ffe040', size: 1, glow: true,
+          });
+        }
+        for (let i = 0; i < enemies.length; i++) {
+          const e = enemies[i];
+          if (e.dead) continue;
+          if (Math.hypot(e.x - b.x, e.y - b.y) < e.r + 5) {
+            damageEnemy(e, b.dmg, b.owner);
+            explode(b.x, b.y, '#ffd040', 4, 55, false);
+            return false;
+          }
+        }
+        return true;
+      });
+
+      eBullets = eBullets.filter(b => {
+        b.x += b.vx * dt; b.y += b.vy * dt;
+        if (b.y < -10 || b.y > GH + 10 || b.x < -10 || b.x > GW + 10) return false;
+        for (let i = 0; i < playerOrder.length; i++) {
+          const p = players[playerOrder[i]];
+          if (!p || p.isSpectator || !p.alive || Date.now() < p.invulnUntil) continue;
+          if (Math.hypot(p.x - b.x, p.y - b.y) < PLAYER_HIT_R + b.r) {
+            damagePlayer(p); return false;
+          }
+        }
+        return true;
+      });
+
+      enemies.forEach(e => {
+        if (e.dead) return;
+        playerOrder.forEach(id => {
+          const p = players[id];
+          if (!p || p.isSpectator || !p.alive) return;
+          if (Math.hypot(p.x - e.x, p.y - e.y) < e.r + PLAYER_HIT_R) {
+            damagePlayer(p);
+            if (e.type !== 'boss' && e.type !== 'miniboss') damageEnemy(e, 2, p);
+          }
+        });
+      });
+
+      items = items.filter(it => {
+        it.t += dt; it.y += it.vy * dt; it.x += Math.sin(it.t * 3) * 10 * dt;
+        let tgt = null, bd = 54;
+        playerOrder.forEach(id => {
+          const p = players[id];
+          if (p && !p.isSpectator && p.alive) {
+            const d = Math.hypot(p.x - it.x, p.y - it.y);
+            if (d < bd) { bd = d; tgt = p; }
+          }
+        });
+        if (tgt) { it.x += ((tgt.x - it.x) / bd) * 95 * dt; it.y += ((tgt.y - it.y) / bd) * 95 * dt; }
+        if (tgt && bd < 14) { applyItem(tgt, it); return false; }
+        return it.y < GH + 14;
+      });
+
+      particles = particles.filter(pt => {
+        pt.life -= dt; if (pt.life <= 0) return false;
+        pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 45 * dt;
+        return true;
+      });
+      explosions = explosions.filter(ex => { ex.life -= dt; return ex.life > 0; });
+      floats = floats.filter(f => { f.life -= dt * 1.1; f.y -= 24 * dt; return f.life > 0; });
+      rings = rings.filter(r => { r.life -= dt; r.r += ((r.maxR - 8) / r.maxLife) * dt; return r.life > 0; });
+      if (screenFlash > 0) screenFlash = Math.max(0, screenFlash - dt * 1.6);
+      if (shake > 0) shake = Math.max(0, shake - dt * 22);
+
+      if (gameState === 'playing' && timers.length === 0 && enemies.length === 0 && !bossActive) {
+        if (stagePhase === 'waves') {
+          if (waveActive) {
+            waveActive = false;
+            if (wave < WAVES_PER_STAGE) schedule(() => nextWave(), 1400);
+            else { stagePhase = 'miniboss'; spawnMiniboss(); }
+          }
+        } else if (stagePhase === 'miniboss') {
+          stagePhase = 'boss'; schedule(() => spawnBoss(), 1500);
+        } else if (stagePhase === 'boss') {
+          schedule(() => { stage++; startStage(); }, 1200);
+        }
+      }
+    }
+
+    // =========================================================
+    //  描画（地形 → 地面の影 → 敵＆ドラゴン → 加算発光エフェクト → アーケードHUD）
+    // =========================================================
+    function drawTerrain(now) {
+      if (!terrainFrames.length) buildAreaTerrain(0);
+      const frame = terrainFrames[Math.floor(now / 150) % TERRAIN_FRAMES];
+      const y = Math.floor(terrainScroll);
+      g.drawImage(frame, 0, y);
+      g.drawImage(frame, 0, y - MAP_H);
+    }
+
+    function drawDragonParts(p, now, isShadow) {
+      if (!p.alive || p.isSpectator) return;
+      if (!isShadow && now < p.invulnUntil && Math.floor(now / 85) % 2 === 0) return;
+      const ox = isShadow ? SHADOW_OX : 0, oy = isShadow ? SHADOW_OY : 0;
+      const spr = p.spr;
+      const wfIdx = Math.floor(p.wingT) % 4;
+      const wingImg = isShadow ? spr.wingsSh[wfIdx] : spr.wings[wfIdx];
+      const bodyImg = isShadow ? spr.bodySh : spr.body;
+      const headImg = isShadow ? spr.headSh : spr.head;
+
+      // 1) 尻尾（細→太の順）
+      for (let i = p.segs.length - 1; i >= 0; i--) {
+        const s = p.segs[i];
+        const img = isShadow ? spr.tailSh[i] : spr.tailSegs[i];
+        g.drawImage(img, Math.round(s.x + ox - img.width / 2), Math.round(s.y + oy - img.height / 2));
+      }
+      // 2) 4コマ羽ばたき翼（左右対称）
+      const wx = Math.round(p.x + ox), wy = Math.round(p.y + oy - 8);
+      g.drawImage(wingImg, wx + 2, wy);
+      g.save();
+      g.translate(wx - 2, wy);
+      g.scale(-1, 1);
+      g.drawImage(wingImg, 0, 0);
+      g.restore();
+      // 3) 立体胴体
+      g.drawImage(bodyImg, Math.round(p.x + ox - bodyImg.width / 2), Math.round(p.y + oy - bodyImg.height / 2 + 2));
+
+      // 4) 多頭ファン（1〜4頭：鱗の節を曲線上に並べて接続）
+      const neckLv = Math.min(3, p.neckLv || 0);
+      const fans = [
+        [[0, -14]],
+        [[-9, -13], [9, -13]],
+        [[-13, -10], [0, -16], [13, -10]],
+        [[-16, -9], [-6, -15], [6, -15], [16, -9]],
+      ][neckLv];
+      fans.forEach((hf, i) => {
+        const hx = Math.round(p.x + ox + hf[0]);
+        const hy = Math.round(p.y + oy + hf[1] + Math.sin(now / 300 + i * 1.6) * 1.2);
+        if (!isShadow) {
+          const sx = p.x, sy = p.y - 4;
+          for (let step = 1; step <= 4; step++) {
+            const t = step / 5;
+            const nx = sx + (hx - sx) * t;
+            const ny = sy + (hy - sy) * t;
+            g.drawImage(spr.neckSeg, Math.round(nx - 3), Math.round(ny - 3));
+          }
+        }
+        g.drawImage(headImg, hx - Math.floor(headImg.width / 2), hy - Math.floor(headImg.height / 2));
+      });
+    }
+
+    function drawEnemyParts(e, now, isShadow) {
+      const ox = isShadow ? SHADOW_OX : 0, oy = isShadow ? SHADOW_OY : 0;
+      const x = Math.round(e.x + ox), y = Math.round(e.y + oy);
+
+      if (e.type === 'bat') {
+        const f = Math.floor(e.t * 10) % 4;
+        const img = isShadow ? ENEMY_SPR.batSh[f] : ENEMY_SPR.bat[f];
+        g.drawImage(img, x - 8, y - 6);
+      } else if (e.type === 'diver') {
+        const f = Math.floor(e.t * 8) % 2;
+        const img = isShadow ? ENEMY_SPR.wyvRedSh[f] : ENEMY_SPR.wyvRed[f];
+        g.drawImage(img, x - 10, y - 8);
+      } else if (e.type === 'wyvern') {
+        const f = Math.floor(e.t * 7) % 2;
+        const img = isShadow ? ENEMY_SPR.wyvGreenSh[f] : ENEMY_SPR.wyvGreen[f];
+        g.drawImage(img, x - 10, y - 8);
+      } else if (e.type === 'gunner') {
+        const elite = stage >= 3;
+        const img = isShadow ? (elite ? ENEMY_SPR.gunEliteSh : ENEMY_SPR.gunSh) : (elite ? ENEMY_SPR.gunElite : ENEMY_SPR.gun);
+        g.drawImage(img, x - 9, y - 9);
+      } else if (e.type === 'miniboss') {
+        const f = Math.floor(e.t * 6) % 2;
+        const img = isShadow ? ENEMY_SPR.wyvSteelSh[f] : ENEMY_SPR.wyvSteel[f];
+        g.drawImage(img, 0, 0, 20, 16, x - 20, y - 16, 40, 32);
+      } else if (e.type === 'boss') {
+        const f = Math.floor(e.t * 6) % 4;
+        const wImg = isShadow ? ENEMY_SPR.bossWingsSh[f] : ENEMY_SPR.bossWings[f];
+        const hImg = isShadow ? ENEMY_SPR.bossHeadSh : ENEMY_SPR.bossHead;
+        if (!isShadow) {
+          const ratio = e.hp / e.maxHp;
+          const auraCol = ratio > 0.66 ? 'rgba(150,70,220,0.22)' : (ratio > 0.33 ? 'rgba(240,140,40,0.26)' : 'rgba(255,50,40,0.32)');
+          g.fillStyle = auraCol;
+          g.beginPath(); g.arc(x, y, 30 + Math.sin(now / 110) * 3, 0, Math.PI * 2); g.fill();
+        }
+        g.drawImage(wImg, x + 4, y - 22);
+        g.save(); g.translate(x - 4, y - 22); g.scale(-1, 1); g.drawImage(wImg, 0, 0); g.restore();
+        g.drawImage(hImg, x - 16, y - 16);
+      }
+
+      if (!isShadow && e.hitFlash > 0) {
+        g.save();
+        g.globalCompositeOperation = 'lighter';
+        g.globalAlpha = Math.min(0.8, e.hitFlash / 70);
+        g.fillStyle = '#ffffff';
+        g.beginPath(); g.arc(x, y, e.r, 0, Math.PI * 2); g.fill();
+        g.restore();
+      }
+    }
+
+    // アーケード風グラデーション＆黒縁取りテキスト
+    function drawArcadeText(text, x, y, size, topCol, botCol, align) {
+      g.font = `${size}px ${FONT_ARCADE}`;
+      g.textAlign = align || 'center';
+      g.textBaseline = 'middle';
+      // 太い黒縁取り
+      g.fillStyle = '#08040c';
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx || dy) g.fillText(text, x + dx, y + dy);
+        }
+      }
+      if (botCol) {
+        const grad = g.createLinearGradient(0, y - size / 2, 0, y + size / 2);
+        grad.addColorStop(0, topCol);
+        grad.addColorStop(1, botCol);
+        g.fillStyle = grad;
+      } else {
+        g.fillStyle = topCol;
+      }
+      g.fillText(text, x, y);
+    }
+
+    function drawHUD(now) {
+      const p1 = hostPlayer || players[playerOrder[0]];
+      const scoreStr = String(p1 ? p1.score : 0).padStart(6, '0');
+      const hiStr = String(highScore).padStart(6, '0');
+
+      // 上部アーケードHUD
+      drawArcadeText(scoreStr, 6, 10, 7, '#ffffff', '#68b8ff', 'left');
+      drawArcadeText('HIGH SCORE', GW / 2, 7, 6, '#fff060', '#ff8020', 'center');
+      drawArcadeText(hiStr, GW / 2, 16, 7, '#ffffff', '#78c8ff', 'center');
+
+      if (bossActive && bossRef) {
+        const bw = 136, bx = (GW - bw) / 2, by = 24;
+        const ratio = Math.max(0, bossRef.hp / bossRef.maxHp);
+        g.fillStyle = '#100414'; g.fillRect(bx - 1, by - 1, bw + 2, 6);
+        g.fillStyle = '#501028'; g.fillRect(bx, by, bw, 4);
+        g.fillStyle = ratio > 0.33 ? '#ff3050' : '#ff9020';
+        g.fillRect(bx, by, Math.round(bw * ratio), 4);
+        g.strokeStyle = '#ffd8e8'; g.lineWidth = 1; g.strokeRect(bx - 0.5, by - 0.5, bw + 1, 5);
+      } else if (gameState === 'playing') {
+        const lbl = stagePhase === 'waves' ? `W${Math.max(1, wave)}/${WAVES_PER_STAGE}` : (stagePhase === 'miniboss' ? 'MINI' : 'BOSS');
+        drawArcadeText(lbl, GW - 6, 10, 6, '#ffe080', '#ff8030', 'right');
+      }
+
+      // 下部アーケードHUD（LIFEブロックゲージ・強化アイコン・FIREゲージ・AREA表示）
+      if (p1) {
+        // LIFE
+        drawArcadeText('LIFE', 6, GH - 22, 6, '#fff060', '#e8a020', 'left');
+        const lives = Math.min(5, Math.max(0, p1.lives));
+        for (let i = 0; i < lives; i++) {
+          const bx = 38 + i * 14, by = GH - 26;
+          g.fillStyle = '#080c18'; g.fillRect(bx, by, 12, 7);
+          g.fillStyle = '#3058b8'; g.fillRect(bx + 1, by + 1, 10, 5);
+          g.fillStyle = '#88c8ff'; g.fillRect(bx + 1, by + 1, 10, 2);
+          g.fillStyle = '#182c68'; g.fillRect(bx + 1, by + 5, 10, 1);
+        }
+        // 強化アイコン枠（首数・炎LV・ボム）
+        const slots = [
+          { lbl: 'H' + (1 + (p1.neckLv || 0)), col: '#40d8ff' },
+          { lbl: 'F' + (1 + (p1.flameLv || 0)), col: '#ff7030' },
+          { lbl: 'B' + p1.bombs, col: '#68a8ff' },
+        ];
+        slots.forEach((s, i) => {
+          const sx = 6 + i * 24, sy = GH - 15;
+          g.fillStyle = '#101428'; g.fillRect(sx, sy, 21, 12);
+          g.strokeStyle = '#6078b0'; g.lineWidth = 1; g.strokeRect(sx + 0.5, sy + 0.5, 20, 11);
+          drawArcadeText(s.lbl, sx + 11, sy + 6, 5, '#ffffff', s.col, 'center');
+        });
+
+        // FIRE ゲージ & AREA 表示
+        drawArcadeText('FIRE', GW - 88, GH - 22, 6, '#fff060', '#ff6020', 'left');
+        for (let i = 0; i < MAX_POWER; i++) {
+          const fx = GW - 54 + i * 12, fy = GH - 26;
+          g.fillStyle = '#180808'; g.fillRect(fx, fy, 10, 7);
+          if (i < p1.power) {
+            g.fillStyle = '#ff4018'; g.fillRect(fx + 1, fy + 1, 8, 5);
+            g.fillStyle = '#ffe050'; g.fillRect(fx + 1, fy + 1, 8, 2);
+          }
+        }
+        drawArcadeText('AREA ' + stage, GW - 6, GH - 9, 7, '#ff5030', '#a01010', 'right');
+      }
+
+      // バナー
+      if (banner.text && now < banner.until) {
+        const elapsed = now - banner.start;
+        g.globalAlpha = Math.max(0, Math.min(1, Math.min(elapsed / 200, (banner.until - now) / 300)));
+        drawArcadeText(banner.text, GW / 2, GH / 2 - 42, 12, '#ffffff', banner.color, 'center');
+        if (banner.sub) drawArcadeText(banner.sub, GW / 2, GH / 2 - 24, 6, '#fff0c0', '#ff9040', 'center');
+        g.globalAlpha = 1;
+      }
+    }
+
+    function drawOverlays(now) {
+      if (screenFlash > 0) {
+        g.globalAlpha = Math.min(0.85, screenFlash);
+        g.fillStyle = '#ffffff'; g.fillRect(0, 0, GW, GH);
+        g.globalAlpha = 1;
+      }
+      const blink = Math.floor(now / 450) % 2 === 0;
+      if (gameState === 'title') {
+        g.fillStyle = 'rgba(6,4,14,0.58)'; g.fillRect(0, 0, GW, GH);
+        drawArcadeText('DRAGON', GW / 2, 92, 22, '#fff070', '#ff5018', 'center');
+        drawArcadeText('BREATH', GW / 2, 120, 22, '#ff9040', '#c01820', 'center');
+        drawArcadeText('ARCADE TRIBUTE', GW / 2, 144, 6, '#c8d8ff', '#6888d8', 'center');
+        if (blink) drawArcadeText('PRESS ENTER', GW / 2, 186, 9, '#ffffff', '#ffd23e', 'center');
+        drawArcadeText('QR TO JOIN MULTIPLAYER', GW / 2, 214, 5, '#88f0a0', null, 'center');
+        drawArcadeText('ARROWS/WASD : MOVE', GW / 2, 238, 5, '#c0c0d8', null, 'center');
+        drawArcadeText('SPACE/Z:FIRE  X:BOMB', GW / 2, 250, 5, '#c0c0d8', null, 'center');
+      } else if (gameState === 'gameover') {
+        g.fillStyle = 'rgba(8,4,16,0.72)'; g.fillRect(0, 0, GW, GH);
+        drawArcadeText('GAME OVER', GW / 2, 94, 16, '#ff6060', '#900818', 'center');
+        const humans = playerOrder.map(id => players[id]).filter(p => p && !p.isSpectator).sort((a, b) => b.score - a.score);
+        humans.forEach((p, i) => {
+          drawArcadeText(`P${p.num} ${p.name} ${p.score}`, GW / 2, 134 + i * 16, 6, '#ffffff', p.colorSet.main, 'center');
+        });
+        if (blink) drawArcadeText('ENTER : RETRY', GW / 2, 134 + humans.length * 16 + 24, 8, '#ffffff', '#ffd23e', 'center');
+      } else if (paused) {
+        g.fillStyle = 'rgba(8,4,16,0.55)'; g.fillRect(0, 0, GW, GH);
+        drawArcadeText('PAUSED', GW / 2, GH / 2 - 8, 14, '#fff060', '#ff8020', 'center');
+        drawArcadeText('PRESS P TO RESUME', GW / 2, GH / 2 + 12, 6, '#d8d0ff', null, 'center');
+      }
+    }
+
+    function render(now) {
+      g.imageSmoothingEnabled = false;
+      g.save();
+      if (shake > 0.3) g.translate(Math.round((Math.random() - 0.5) * shake), Math.round((Math.random() - 0.5) * shake));
+
+      // 1) スクロール地形（溶岩・海・密林・魔城＋カラーサイクリング）
+      drawTerrain(now);
+
+      // 2) 地面への影レイヤー（高度感・立体感の要）
+      g.globalAlpha = 0.48;
+      enemies.forEach(e => drawEnemyParts(e, now, true));
+      playerOrder.forEach(id => { const p = players[id]; if (p) drawDragonParts(p, now, true); });
+      g.globalAlpha = 1;
+
+      // 3) アイテム・敵・プレイヤー本体
+      items.forEach(it => {
+        const img = ITEM_SPR[it.type] || ITEM_SPR.flame;
+        const bob = Math.round(Math.sin(it.t * 5) * 1.5);
+        g.drawImage(img, Math.round(it.x - img.width / 2), Math.round(it.y - img.height / 2 + bob));
+      });
+      enemies.forEach(e => drawEnemyParts(e, now, false));
+      playerOrder.forEach(id => { const p = players[id]; if (p) drawDragonParts(p, now, false); });
+
+      // 4) 加算合成による発光エフェクト（灼熱火柱・爆発・リング・火の粉）
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      bullets.forEach(b => {
+        const img = b.frames[Math.floor(now / 45) % b.frames.length];
+        const w = Math.round(img.width * (b.scale || 1));
+        const h = Math.round(img.height * (b.scale || 1));
+        g.drawImage(img, Math.round(b.x - w / 2), Math.round(b.y - h / 2), w, h);
+      });
+      explosions.forEach(ex => {
+        const t = 1 - ex.life / ex.maxLife;
+        const r = Math.max(1, ex.r * (0.4 + t * 0.9));
+        g.fillStyle = t < 0.25 ? '#ffffff' : (t < 0.55 ? '#ffe050' : '#ff6018');
+        g.globalAlpha = Math.max(0, 1 - t);
+        g.beginPath(); g.arc(Math.round(ex.x), Math.round(ex.y), r, 0, Math.PI * 2); g.fill();
+      });
+      rings.forEach(r => {
+        g.strokeStyle = `rgba(${r.rgb || '255,180,60'},${Math.max(0, r.life / r.maxLife).toFixed(2)})`;
+        g.lineWidth = 2; g.beginPath(); g.arc(r.x, r.y, r.r, 0, Math.PI * 2); g.stroke();
+      });
+      particles.forEach(pt => {
+        g.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+        g.fillStyle = pt.color;
+        g.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
+      });
+      g.restore();
+
+      // 5) 敵弾・浮き文字
+      eBullets.forEach(b => g.drawImage(b.spr, Math.round(b.x - b.spr.width / 2), Math.round(b.y - b.spr.height / 2)));
+      floats.forEach(f => {
+        g.globalAlpha = Math.max(0, Math.min(1, f.life));
+        drawArcadeText(f.text, Math.round(f.x), Math.round(f.y), 5, '#ffffff', f.color, 'center');
+        g.globalAlpha = 1;
+      });
+
+      g.restore();
+
+      // 6) アーケードHUD・オーバーレイ・CRT走査線
+      drawHUD(now);
+      drawOverlays(now);
+      g.drawImage(scanCanvas, 0, 0);
+
+      // 7) 表示キャンバスへシャープに拡大（にじみ完全排除）
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(buf, 0, 0, GW, GH, 0, 0, canvas.width, canvas.height);
+    }
+
+    // =========================================================
+    //  メインループ
+    // =========================================================
+    let lastT = 0;
+    function loop(t) {
+      const dt = Math.min(0.05, lastT ? (t - lastT) / 1000 : 0.016);
+      lastT = t;
+      if (gameState === 'playing' && !paused) update(dt);
+      else updateTerrain(dt * 0.45);
+      render(Date.now());
+      requestAnimationFrame(loop);
+    }
+
+    buildAreaTerrain(0);
+    resizeCanvas();
+    updatePlayerBadges();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
