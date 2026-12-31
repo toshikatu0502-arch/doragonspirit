@@ -97,19 +97,19 @@
         <h2>▼ 操作</h2>
         <div class="help">
           <b>PC（P1）:</b><br>
-          移動　←→↑↓ / WASD<br>
-          shoot　SPACE / Z（連射）<br>
-          bomb　X / Shift<br>
-          start　ENTER<br>
-          sound　M　/　pause　P<br>
-          computer　C：追加 / V：除去<br><br>
+          移動 ←→↑↓ / WASD<br>
+          shoot SPACE / Z（連射）<br>
+          bomb X / Shift<br>
+          start ENTER<br>
+          sound M / pause P<br>
+          computer C：追加 / V：除去<br><br>
           <b>スマホ:</b> QRを読み取って<br>
           参加（CPU仲間含めて人数上限なし）<br><br>
           <b>アイテム:</b><br>
           <span style="color:#40d8ff">青</span>…首が最大4本に増え連射＆火力↑<br>
           <span style="color:#ff6030">赤炎</span>…火柱が極太化＆威力↑<br>
           <span style="color:#e03030">赤</span>…呼吸LV↑（1→2→3→5連火柱）<br>
-          <span style="color:#4080ff">青弾</span>…ボム+1　<span style="color:#ffd23e">金</span>…+500点
+          <span style="color:#4080ff">青弾</span>…ボム+1 <span style="color:#ffd23e">金</span>…+500点
         </div>
         <button id="btn-start" class="primary">START（ENTER）</button>
         <button id="btn-cpu-add">＋ COMPUTER 追加</button>
@@ -1181,6 +1181,7 @@
         neckLv: 0, flameLv: 0,
         alive: true, invulnUntil: 0, respawnAt: 0,
         segs: [], wingT: Math.random() * 6, nextFire: 0, shootFlip: false,
+        offline: false, disconnectTimer: null,
       };
       rebuildSegs(p);
       players[id] = p;
@@ -1189,6 +1190,8 @@
     }
 
     function removePlayer(id) {
+      const p = players[id];
+      if (p && p.disconnectTimer) clearTimeout(p.disconnectTimer);
       delete players[id];
       const idx = playerOrder.indexOf(id);
       if (idx >= 0) playerOrder.splice(idx, 1);
@@ -1304,36 +1307,125 @@
     function sendResetAll() {
       eachPlayer(p => sendTo(p, { type: 'reset', life: p.lives, bombs: p.bombs, power: p.power, score: p.score }));
     }
+    function sendInitState(p) {
+      sendTo(p, {
+        type: 'init',
+        num: p.num,
+        spectator: p.isSpectator,
+        color: p.colorSet.main,
+        life: p.lives,
+        bombs: p.bombs,
+        power: p.power,
+        score: p.score,
+        alive: p.alive,
+        respawnAt: p.respawnAt,
+        gameOver: gameState === 'gameover',
+      });
+    }
+
+    // 同じ端末(clientId)なら既存キャラを引き継ぎ、新規なら追加する
+    function attachMobilePlayer(clientId, conn) {
+      if (!hostPlayer) hostPlayer = addPlayer('host-keyboard', null, true);
+      const pid = 'mobile-' + clientId;
+      let p = players[pid];
+
+      if (p) {
+        // 既存プレイヤーを引き継ぐ
+        if (p.disconnectTimer) { clearTimeout(p.disconnectTimer); p.disconnectTimer = null; }
+        const oldConn = p.conn;
+        p.conn = conn; // 先に差し替えておくことで、古い接続のcloseイベントで消えないようにする
+        p.offline = false;
+        p.inputX = 0; p.inputY = 0; p.firing = false;
+        if (oldConn && oldConn !== conn) {
+          try { oldConn.close(); } catch (e) { /* noop */ }
+        }
+      } else {
+        // 新規プレイヤーを作成
+        p = addPlayer(pid, conn, false);
+        p.x = spawnXFor(p);
+        p.y = GH - 64;
+        rebuildSegs(p);
+      }
+      updatePlayerBadges();
+      return p;
+    }
 
     try {
-      const peer = new Peer();
+      const peer = new Peer({
+        config: {
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' },
+          ]
+        }
+      });
       peer.on('open', (id) => {
         document.getElementById('status').innerText = 'ID: ' + id;
         const baseUrl = window.location.href.substring(0, window.location.href.lastIndexOf('/') + 1);
         const joinUrl = `${baseUrl}controller.html?host=${id}`;
-        try { new QRCode(document.getElementById('qrcode'), { text: joinUrl, width: 120, height: 120 }); } catch (e) { /* noop */ }
+        const qrEl = document.getElementById('qrcode');
+        qrEl.innerHTML = '';
+        try { new QRCode(qrEl, { text: joinUrl, width: 120, height: 120 }); } catch (e) { /* noop */ }
       });
       peer.on('error', () => { document.getElementById('status').innerText = 'オフライン / 接続エラー'; });
       peer.on('connection', (conn) => {
-        if (!hostPlayer) hostPlayer = addPlayer('host-keyboard', null, true);
-        const p = addPlayer(conn.peer, conn, false);
-        updatePlayerBadges();
-        conn.on('open', () => {
-          sendTo(p, {
-            type: 'init', num: p.num, spectator: p.isSpectator,
-            color: p.colorSet.main, life: p.lives, bombs: p.bombs, power: p.power, score: p.score,
-          });
-        });
+        let boundPid = null;
+
+        const bindAndInit = (cid) => {
+          const clientId = cid || (conn.metadata && conn.metadata.clientId) || conn.peer;
+          const p = attachMobilePlayer(clientId, conn);
+          boundPid = p.id;
+          if (conn.open) sendInitState(p);
+        };
+
+        // 接続確立時（すでにopen済みの場合にも対応）
+        const onOpen = () => {
+          if (boundPid && players[boundPid]) {
+            sendInitState(players[boundPid]);
+          } else if (conn.metadata && conn.metadata.clientId) {
+            bindAndInit(conn.metadata.clientId);
+          }
+        };
+        if (conn.open) onOpen();
+        else conn.on('open', onOpen);
+
         conn.on('data', (data) => {
-          const pl = players[conn.peer];
+          if (!data) return;
+          if (data.type === 'join') {
+            bindAndInit(data.clientId);
+            return;
+          }
+          if (!boundPid) bindAndInit(null);
+          const pl = players[boundPid];
           if (!pl || pl.isSpectator) return;
           if (data.type === 'state') {
             pl.inputX = Math.max(-1, Math.min(1, data.vx || 0));
             pl.inputY = Math.max(-1, Math.min(1, data.vy || 0));
             pl.firing = !!data.firing;
-          } else if (data.type === 'bomb') tryBomb(pl);
+          } else if (data.type === 'bomb') {
+            tryBomb(pl);
+          }
         });
-        conn.on('close', () => removePlayer(conn.peer));
+
+        const handleDisconnect = () => {
+          if (!boundPid) return;
+          const pl = players[boundPid];
+          // 既に新しい接続へ引き継がれていれば何もしない
+          if (!pl || pl.conn !== conn) return;
+          pl.conn = null;
+          pl.offline = true;
+          pl.inputX = 0; pl.inputY = 0; pl.firing = false;
+          updatePlayerBadges();
+          // 再読み込みやスリープ復帰のため3分間キャラを保持し、戻らなければ削除
+          if (pl.disconnectTimer) clearTimeout(pl.disconnectTimer);
+          pl.disconnectTimer = setTimeout(() => {
+            if (players[boundPid] && !players[boundPid].conn) {
+              removePlayer(boundPid);
+            }
+          }, 180000);
+        };
+        conn.on('close', handleDisconnect);
+        conn.on('error', handleDisconnect);
       });
     } catch (e) {
       document.getElementById('status').innerText = 'ローカルモード';
@@ -1380,7 +1472,7 @@
         div.style.background = p.isSpectator ? '#5a5a6e' : p.colorSet.main;
         const hearts = '♥'.repeat(Math.max(0, p.lives));
         const bombs = '💣'.repeat(Math.max(0, p.bombs));
-        div.innerHTML = `<span>P${p.num} ${p.name}</span><span style="color:${p.colorSet.dark}">${hearts || 'OUT'}</span><span>${bombs}</span><span>LV${p.power}</span><span class="score">${p.score}</span>`;
+        div.innerHTML = `<span>P${p.num} ${p.name}${p.offline ? '(切)' : ''}</span><span style="color:${p.colorSet.dark}">${hearts || 'OUT'}</span><span>${bombs}</span><span>LV${p.power}</span><span class="score">${p.score}</span>`;
         list.appendChild(div);
       });
     }
