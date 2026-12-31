@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>ドラゴンブレス  コントローラー</title>
+  <title>ドラゴンブレス コントローラー</title>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     html, body {
@@ -21,19 +21,21 @@
     #top-bar {
       height: 36px; background: #241840; border-bottom: 2px solid #4a3868;
       display: flex; justify-content: space-between; align-items: center;
-      padding: 0 12px; z-index: 10;
+      padding: 0 10px; z-index: 10; gap: 6px;
       font-size: 13px; font-weight: bold; letter-spacing: 0.5px;
     }
-    #top-bar span { margin-right: 10px; white-space: nowrap; }
+    #top-bar span { margin-right: 8px; white-space: nowrap; }
     #life-info { color: #ff6e7e; }
     #bomb-info { color: #7ea8ff; }
     #power-info { color: #ffd32a; }
     #score-info { color: #e8e0ff; }
-    #fs-btn {
-      padding: 4px 12px; background: #120b1e; color: #b0a0e0;
+    .bar-btns { display: flex; gap: 6px; flex-shrink: 0; }
+    .bar-btn {
+      padding: 4px 10px; background: #120b1e; color: #b0a0e0;
       border: 1px solid #5a4880; border-radius: 4px;
       font-size: 11px; font-weight: bold; cursor: pointer; flex-shrink: 0;
     }
+    #reconnect-btn { color: #ffd32a; border-color: #8a7030; }
     canvas { flex: 1; width: 100%; height: 100%; display: block; }
     #rotate-notice {
       display: none; position: fixed; inset: 0; background: rgba(16, 10, 28, 0.96);
@@ -54,10 +56,13 @@
 
   <div id="gamepad-frame">
     <div id="top-bar">
-      <div style="overflow:hidden;">
+      <div style="overflow:hidden; white-space:nowrap;">
         <span id="info">CONNECTING...</span><span id="life-info"></span><span id="bomb-info"></span><span id="power-info"></span><span id="score-info"></span>
       </div>
-      <button id="fs-btn" onclick="enterFullscreen()">FULL SCREEN</button>
+      <div class="bar-btns">
+        <button id="reconnect-btn" class="bar-btn" onclick="manualReconnect()">再接続</button>
+        <button id="fs-btn" class="bar-btn" onclick="enterFullscreen()">FULL</button>
+      </div>
     </div>
     <canvas id="padCanvas"></canvas>
   </div>
@@ -74,6 +79,24 @@
     const canvas = document.getElementById('padCanvas');
     const ctx = canvas.getContext('2d');
 
+    // 端末固有IDをlocalStorageに保存し、再読み込みでも同じキャラを引き継ぐ
+    function getClientId() {
+      const KEY = 'dragon_breath_client_id';
+      try {
+        let id = localStorage.getItem(KEY);
+        if (!id) {
+          id = (window.crypto && crypto.randomUUID)
+            ? crypto.randomUUID()
+            : ('dev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10));
+          localStorage.setItem(KEY, id);
+        }
+        return id;
+      } catch (e) {
+        return 'tmp-' + Math.random().toString(36).slice(2, 12);
+      }
+    }
+    const clientId = getClientId();
+
     let playerColor = '#5AC8FA';
     let playerNum = 0;
     let isSpectator = false;
@@ -83,8 +106,14 @@
     let respawnAtMs = 0;
     let damageFlash = 0;
     let warningFlash = 0;
+    let myLife = 3;
     let bombCount = 2;
+    let myPower = 1;
+    let myScore = 0;
+
+    let peer = null;
     let conn = null;
+    let reconnectTimer = null;
 
     // 左側：バーチャルジョイスティック
     let stickZone = { x: 20, y: 16, w: 200, h: 200 };
@@ -106,20 +135,50 @@
 
     function vibrate(pat) { if (navigator.vibrate) navigator.vibrate(pat); }
 
+    // タッチ固着バグを防ぐための完全リセット
+    function resetControls() {
+      stickActive = false;
+      stickTouchId = null;
+      stickOriginX = stickZone.x + stickZone.w / 2;
+      stickOriginY = stickZone.y + stickZone.h / 2;
+      stickKnobX = stickOriginX;
+      stickKnobY = stickOriginY;
+      vecX = 0;
+      vecY = 0;
+      buttons.forEach(b => { b.pressed = false; b.touchId = null; });
+    }
+
     function refreshHud() {
       lifeEl.innerText = '♥'.repeat(Math.max(0, isDead ? 0 : myLife));
       bombEl.innerText = '💣×' + Math.max(0, bombCount);
       powerEl.innerText = '呼吸LV' + myPower;
       scoreEl.innerText = String(myScore);
     }
-    let myLife = 3;
-    let myPower = 1;
-    let myScore = 0;
+
+    function drawRoundRect(x, y, w, h, r) {
+      if (ctx.roundRect) {
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, r);
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+        ctx.closePath();
+      }
+    }
 
     function resize() {
       const rect = canvas.getBoundingClientRect();
-      canvas.width = rect.width;
-      canvas.height = rect.height;
+      if (rect.width < 10 || rect.height < 10) return;
+      canvas.width = Math.round(rect.width);
+      canvas.height = Math.round(rect.height);
 
       const w = canvas.width;
       const h = canvas.height;
@@ -142,24 +201,25 @@
         stickKnobY = stickOriginY;
       }
 
-      // 右側ボタン配置
       const rightW = w - splitX;
       const baseR = Math.min(rightW * 0.19, h * 0.21);
       const rightCX = splitX + rightW * 0.5;
       const rightCY = h * 0.52;
       const spacing = baseR * 2.4;
 
-      // B: BOMB（左下）
       buttons[0].x = rightCX - spacing * 0.5;
       buttons[0].y = rightCY + baseR * 0.35;
       buttons[0].r = baseR * 0.9;
 
-      // A: FIRE（右上・やや大きめ）
       buttons[1].x = rightCX + spacing * 0.5;
       buttons[1].y = rightCY - baseR * 0.25;
       buttons[1].r = baseR * 1.08;
     }
+
     window.addEventListener('resize', resize);
+    window.addEventListener('orientationchange', () => setTimeout(resize, 200));
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
+    if (window.ResizeObserver) new ResizeObserver(resize).observe(canvas);
     resize();
 
     function enterFullscreen() {
@@ -173,7 +233,7 @@
     }
     document.addEventListener('fullscreenchange', () => {
       if (!document.fullscreenElement) fsBtn.style.display = 'block';
-      setTimeout(resize, 100);
+      setTimeout(resize, 150);
     });
 
     function draw() {
@@ -197,21 +257,18 @@
 
       // --- 左側：スティックエリア ---
       ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
-      ctx.beginPath();
-      ctx.roundRect(stickZone.x, stickZone.y, stickZone.w, stickZone.h, 14);
+      drawRoundRect(stickZone.x, stickZone.y, stickZone.w, stickZone.h, 14);
       ctx.fill();
       ctx.strokeStyle = 'rgba(150, 130, 200, 0.25)';
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      // スティックベース円
       ctx.beginPath();
       ctx.arc(stickOriginX, stickOriginY, stickMaxR, 0, Math.PI * 2);
       ctx.strokeStyle = stickActive ? playerColor : 'rgba(255, 255, 255, 0.18)';
       ctx.lineWidth = 2.5;
       ctx.stroke();
 
-      // ガイドライン（中心→ノブ）
       if (stickActive) {
         ctx.beginPath();
         ctx.moveTo(stickOriginX, stickOriginY);
@@ -221,7 +278,6 @@
         ctx.stroke();
       }
 
-      // ノブ本体
       ctx.beginPath();
       ctx.arc(stickKnobX, stickKnobY, 24, 0, Math.PI * 2);
       ctx.fillStyle = stickActive ? playerColor : 'rgba(255, 255, 255, 0.18)';
@@ -274,7 +330,6 @@
         }
       });
 
-      // 撃破時オーバーレイ
       if (isDead && !gameOver) {
         ctx.fillStyle = 'rgba(16, 10, 28, 0.78)';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -292,7 +347,6 @@
         ctx.fillText('PCの画面で戦況を確認!', canvas.width / 2, canvas.height / 2 + 32);
       }
 
-      // ゲームオーバー時オーバーレイ
       if (gameOver) {
         ctx.fillStyle = 'rgba(16, 10, 28, 0.85)';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -309,7 +363,6 @@
         ctx.fillText('PCの画面でリスタート（ENTER / クリック）', canvas.width / 2, canvas.height / 2 + 30);
       }
 
-      // 観戦モード
       if (isSpectator && !gameOver) {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
         ctx.font = 'bold 15px sans-serif';
@@ -322,26 +375,63 @@
     }
     draw();
 
-    // 入力状態を定期送信（押しっぱなし移動・連射を安定化）
+    // 入力状態を定期送信
     setInterval(() => {
       if (conn && conn.open && !isDead && !isSpectator) {
-        conn.send({
-          type: 'state',
-          vx: vecX,
-          vy: vecY,
-          firing: buttons[1].pressed
-        });
+        try {
+          conn.send({
+            type: 'state',
+            vx: vecX,
+            vy: vecY,
+            firing: buttons[1].pressed
+          });
+        } catch (e) { /* noop */ }
       }
     }, 33);
 
-    // PeerJS 接続
-    if (!hostId) {
-      infoEl.innerText = 'QR ERROR';
-    } else {
-      const peer = new Peer();
+    // PeerJS 接続＆自動再接続ロジック
+    function scheduleReconnect(reason) {
+      if (reconnectTimer) return;
+      infoEl.style.color = '#ff8080';
+      infoEl.innerText = reason || 'RECONNECTING...';
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        connectToHost();
+      }, 2000);
+    }
+
+    function connectToHost() {
+      if (!hostId) {
+        infoEl.innerText = 'QR ERROR';
+        return;
+      }
+      if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      if (conn) { try { conn.close(); } catch (e) {} conn = null; }
+      if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
+
+      infoEl.style.color = '#ffffff';
+      infoEl.innerText = 'CONNECTING...';
+
+      peer = new Peer({
+        config: {
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' }
+          ]
+        }
+      });
+
       peer.on('open', () => {
-        conn = peer.connect(hostId);
-        conn.on('open', () => { infoEl.innerText = 'READY!'; });
+        conn = peer.connect(hostId, {
+          reliable: true,
+          metadata: { clientId }
+        });
+
+        conn.on('open', () => {
+          infoEl.innerText = 'JOINING...';
+          conn.send({ type: 'join', clientId });
+        });
+
         conn.on('data', (data) => {
           if (data.type === 'init') {
             playerNum = data.num || 0;
@@ -351,9 +441,13 @@
             bombCount = data.bombs != null ? data.bombs : 2;
             myPower = data.power || 1;
             myScore = data.score || 0;
-            infoEl.style.color = data.color;
+            infoEl.style.color = playerColor;
             infoEl.innerText = isSpectator ? 'SPECTATOR' : `PLAYER ${playerNum}`;
-            isDead = false; gameOver = false;
+            gameOver = !!data.gameOver;
+            isDead = gameOver || (data.alive === false);
+            respawnAtMs = data.respawnAt || 0;
+            if (gameOver) finalScore = myScore;
+            resetControls();
             refreshHud();
           } else if (data.type === 'hud') {
             myLife = data.life != null ? data.life : myLife;
@@ -367,8 +461,7 @@
             bombCount = data.bombs != null ? data.bombs : 2;
             myPower = data.power || 1;
             myScore = data.score || 0;
-            vecX = 0; vecY = 0;
-            buttons.forEach(b => { b.pressed = false; b.touchId = null; });
+            resetControls();
             refreshHud();
           } else if (data.type === 'pickup') {
             vibrate([40, 30, 40]);
@@ -384,8 +477,7 @@
             isDead = true;
             respawnAtMs = data.respawnAt || 0;
             myLife = 0;
-            vecX = 0; vecY = 0;
-            buttons[1].pressed = false;
+            resetControls();
             refreshHud();
             vibrate([120, 40, 200]);
           } else if (data.type === 'respawn') {
@@ -395,6 +487,7 @@
             bombCount = data.bombs != null ? data.bombs : bombCount;
             if (data.power != null) myPower = data.power;
             if (data.score != null) myScore = data.score;
+            resetControls();
             refreshHud();
             vibrate([60, 40, 60]);
           } else if (data.type === 'gameover') {
@@ -402,13 +495,41 @@
             isDead = true;
             finalScore = data.score || 0;
             myScore = finalScore;
-            vecX = 0; vecY = 0;
+            resetControls();
             refreshHud();
             vibrate([200, 100, 200, 100, 300]);
           }
         });
+
+        conn.on('close', () => scheduleReconnect('DISCONNECTED...'));
+        conn.on('error', () => scheduleReconnect('CONN ERROR...'));
+      });
+
+      peer.on('disconnected', () => scheduleReconnect('OFFLINE...'));
+      peer.on('error', (err) => {
+        if (err && err.type === 'peer-unavailable') {
+          infoEl.style.color = '#ff6e7e';
+          infoEl.innerText = 'HOST NOT FOUND (QRを再読込)';
+        } else {
+          scheduleReconnect('RETRYING...');
+        }
       });
     }
+
+    function manualReconnect() {
+      resetControls();
+      connectToHost();
+    }
+
+    // スリープや別アプリからの復帰時に切れていれば自動再接続
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        resize();
+        if (!conn || !conn.open) connectToHost();
+      }
+    });
+
+    connectToHost();
 
     function updateStickPos(tx, ty) {
       const dx = tx - stickOriginX;
@@ -446,7 +567,7 @@
             hitBtn = true;
 
             if (btn.id === 'A') {
-              vibrate(18);   // FIREは押しっぱなし（firingフラグで送信）
+              vibrate(18);
             } else if (btn.id === 'B') {
               if (bombCount > 0 && conn && conn.open) {
                 conn.send({ type: 'bomb' });
@@ -458,7 +579,7 @@
         }
         if (hitBtn) continue;
 
-        // 2. 左側スティック判定（触った位置を中心に展開）
+        // 2. 左側スティック判定
         if (!stickActive && tx <= stickZone.x + stickZone.w + 20) {
           stickActive = true;
           stickTouchId = t.identifier;
