@@ -114,6 +114,7 @@
     let peer = null;
     let conn = null;
     let reconnectTimer = null;
+    let iceWatchTimer = null;
 
     // 左側：バーチャルジョイスティック
     let stickZone = { x: 20, y: 16, w: 200, h: 200 };
@@ -389,6 +390,13 @@
       }
     }, 33);
 
+    function stopIceWatch() {
+      if (iceWatchTimer) {
+        clearInterval(iceWatchTimer);
+        iceWatchTimer = null;
+      }
+    }
+
     // PeerJS 接続＆自動再接続ロジック
     function scheduleReconnect(reason) {
       if (reconnectTimer) return;
@@ -406,29 +414,35 @@
         return;
       }
       if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      stopIceWatch();
       if (conn) { try { conn.close(); } catch (e) {} conn = null; }
       if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
 
       infoEl.style.color = '#ffffff';
-      infoEl.innerText = 'CONNECTING...';
+      infoEl.innerText = '1:SERVER...';
 
-      peer = new Peer({
-        config: {
-          iceServers: [
-            { urls: 'stun:stun.l.google.com:19302' },
-            { urls: 'stun:stun1.l.google.com:19302' }
-          ]
-        }
-      });
+      // デフォルト設定で接続
+      peer = new Peer();
 
       peer.on('open', () => {
+        infoEl.innerText = '2:P2P...';
         conn = peer.connect(hostId, {
-          reliable: true,
           metadata: { clientId }
         });
 
+        // WebRTCの内部状態（ICE）を画面に表示
+        iceWatchTimer = setInterval(() => {
+          if (!conn || !conn.peerConnection) return;
+          const st = conn.peerConnection.iceConnectionState;
+          if (!conn.open) infoEl.innerText = '2:ICE(' + st + ')';
+          if (st === 'connected' || st === 'completed' || st === 'failed' || st === 'closed') {
+            stopIceWatch();
+          }
+        }, 400);
+
         conn.on('open', () => {
-          infoEl.innerText = 'JOINING...';
+          stopIceWatch();
+          infoEl.innerText = '3:JOIN...';
           conn.send({ type: 'join', clientId });
         });
 
@@ -501,17 +515,18 @@
           }
         });
 
-        conn.on('close', () => scheduleReconnect('DISCONNECTED...'));
-        conn.on('error', () => scheduleReconnect('CONN ERROR...'));
+        conn.on('close', () => { stopIceWatch(); scheduleReconnect('DISCONNECTED...'); });
+        conn.on('error', (err) => { stopIceWatch(); scheduleReconnect('CONN ERR:' + (err && err.type ? err.type : '')); });
       });
 
       peer.on('disconnected', () => scheduleReconnect('OFFLINE...'));
       peer.on('error', (err) => {
+        stopIceWatch();
         if (err && err.type === 'peer-unavailable') {
           infoEl.style.color = '#ff6e7e';
           infoEl.innerText = 'HOST NOT FOUND (QRを再読込)';
         } else {
-          scheduleReconnect('RETRYING...');
+          scheduleReconnect('ERR:' + (err ? err.type : 'unknown'));
         }
       });
     }
