@@ -96,7 +96,7 @@
         <div id="status">接続中...</div>
         <h2>▼ 操作</h2>
         <div class="help">
-          <b>PC（P1）:</b><br>
+          <b>PC（キー入力で参加）:</b><br>
           移動 ←→↑↓ / WASD<br>
           shoot SPACE / Z（連射）<br>
           bomb X / Shift<br>
@@ -1323,9 +1323,8 @@
       });
     }
 
-    // 同じ端末(clientId)なら既存キャラを引き継ぎ、新規なら追加する
+    // 同じ端末(clientId)なら既存キャラを引き継ぎ、新規なら追加する（PCキャラは自動生成しない）
     function attachMobilePlayer(clientId, conn) {
-      if (!hostPlayer) hostPlayer = addPlayer('host-keyboard', null, true);
       const pid = 'mobile-' + clientId;
       let p = players[pid];
 
@@ -1436,6 +1435,15 @@
     window.addEventListener('keydown', (e) => {
       keys[e.code] = true;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+      // PC操作キーを押したときだけPCプレイヤーを途中参加させる
+      if (!hostPlayer && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyZ'].includes(e.code)) {
+        hostPlayer = addPlayer('host-keyboard', null, true);
+        hostPlayer.x = spawnXFor(hostPlayer);
+        hostPlayer.y = GH - 58;
+        hostPlayer.invulnUntil = Date.now() + 2200;
+        rebuildSegs(hostPlayer);
+        updatePlayerBadges();
+      }
       if (e.code === 'Enter' && (gameState === 'title' || gameState === 'gameover')) { initAudio(); startGame(); }
       if (e.code === 'KeyM') toggleSound();
       if (e.code === 'KeyP' && gameState === 'playing') togglePause();
@@ -1968,7 +1976,10 @@
     }
 
     function startGame() {
-      if (!hostPlayer) hostPlayer = addPlayer('host-keyboard', null, true);
+      // 参加者が誰もいないときだけPC(P1)を自動生成
+      if (playerOrder.length === 0 && !hostPlayer) {
+        hostPlayer = addPlayer('host-keyboard', null, true);
+      }
       bullets = []; eBullets = []; enemies = []; items = [];
       particles = []; floats = []; rings = []; explosions = []; timers = [];
       stage = 1; wave = 0; waveActive = false; stagePhase = 'waves';
